@@ -1,90 +1,100 @@
 <p align="center">
-  <img src="docs/followlens.svg" width="76" alt="">
+  <picture>
+    <source media="(prefers-color-scheme: light)" srcset="docs/marca/faixa-clara.png">
+    <img src="docs/marca/faixa-escura.png" alt="FollowLens: dois círculos finos que se cruzam em uma lente verde, ao lado do nome" width="100%">
+  </picture>
 </p>
-<h1 align="center">FollowLens</h1>
-<p align="center">Compare quem segue você com quem você segue. Confira seus Melhores Amigos e os pedidos que você enviou e ainda aguardavam resposta.</p>
-<p align="center">
-  <a href="https://github.com/guilhermehenn/FollowLens/releases/latest"><img src="https://img.shields.io/github/v/release/guilhermehenn/FollowLens?label=vers%C3%A3o" alt="Versão"></a>
-  <a href="https://github.com/guilhermehenn/FollowLens/actions/workflows/tests.yml"><img src="https://github.com/guilhermehenn/FollowLens/actions/workflows/tests.yml/badge.svg" alt="Testes"></a>
-  <a href="LICENSE"><img src="https://img.shields.io/badge/licen%C3%A7a-MIT-blue" alt="Licença MIT"></a>
-</p>
-<p align="center">Python 3.10+ · Windows 10 e 11 · macOS · Linux</p>
-<p align="center"><a href="README.md">English</a> · <b>Português</b></p>
 
-O FollowLens lê a exportação do Instagram no seu computador e gera um único arquivo HTML. Você pode pesquisar, ordenar e abrir cada perfil em uma nova aba. O programa funciona sem login, senha, token ou dependências externas do Python.
+[![CI](https://github.com/guilhermehenn/followlens/actions/workflows/ci.yml/badge.svg)](https://github.com/guilhermehenn/followlens/actions/workflows/ci.yml)
+[![Última versão](https://img.shields.io/github/v/release/guilhermehenn/followlens?label=vers%C3%A3o&color=1E6E4A)](https://github.com/guilhermehenn/followlens/releases/latest)
+[![Windows, macOS e Linux](https://img.shields.io/badge/Windows%20%7C%20macOS%20%7C%20Linux-14161A)](#comece-por-aqui)
+[![Python 3.10 ou mais recente](https://img.shields.io/badge/Python-3.10%2B-14161A)](#comece-por-aqui)
+[![Licença MIT](https://img.shields.io/badge/licen%C3%A7a-MIT-14161A)](LICENSE)
 
-**[Baixar a versão mais recente](https://github.com/guilhermehenn/FollowLens/releases/latest)** · Em **Assets**, escolha `FollowLens-X.Y.Z.zip` para usar o programa. Os arquivos **Source code** contêm o projeto para desenvolvimento.
+# FollowLens: quem segue você e quem você segue no Instagram
 
-![Relatório de demonstração do FollowLens com as quatro listas e a busca de perfis](docs/relatorio.png)
+[English](README.md) · **Português**
 
-[Ampliar o relatório](docs/relatorio.png) · [Ampliar o menu do terminal](docs/terminal.png)
+O **FollowLens** lê o arquivo que o Instagram envia com os seus próprios dados e monta uma página com quatro listas:
+quem segue você e você não segue, quem você segue e não segue você, Melhores Amigos e pedidos pendentes.
 
-## Comece em três passos
+Ele não pede senha, não se conecta ao Instagram e não instala nada além do Python. Tudo acontece no seu computador.
 
-1. Instale o [Python 3.10 ou mais recente](https://www.python.org/downloads/). Extraia o pacote do FollowLens e mantenha a exportação do Instagram em ZIP, com as listas no formato **JSON**.
-2. Abra o iniciador do seu sistema e pressione **Enter** para selecionar o ZIP. Para conhecer a interface com dados fictícios, digite **4** e pressione **Enter**.
-3. Confira o resumo e pressione **Enter** para abrir o HTML. Use **R** para outra análise ou **0** para sair.
-
-| Sistema | Iniciador |
-| --- | --- |
-| Windows 10 e 11 | Dê dois cliques em `FollowLens.bat` ou arraste o ZIP sobre ele. |
-| macOS | Abra `FollowLens.command`. No Terminal, use `sh FollowLens.command`. |
-| Linux | Na pasta do FollowLens, execute `sh FollowLens.sh`. |
+[**Baixar o FollowLens**](https://github.com/guilhermehenn/followlens/releases/latest/download/followlens.zip) · [Todas as versões](https://github.com/guilhermehenn/followlens/releases) · [O que mudou](CHANGELOG.md)
 
 <p align="center">
-  <img src="docs/terminal.png" width="720" alt="Menu do terminal com seleção de ZIP, pasta, caminho e demonstração">
+  <picture>
+    <source media="(prefers-color-scheme: light)" srcset="docs/img/relatorio-claro.png">
+    <img src="docs/img/relatorio-escuro.png" alt="Relatório do FollowLens: totais, as quatro listas em abas, busca, ordem e os perfis com as datas" width="820">
+  </picture>
+  <br><sub>Exemplo com perfis fictícios.</sub>
 </p>
 
-Digite **?** para ver como preparar os dados. Já extraiu a exportação? Escolha **2** para selecionar uma pasta. O seletor usa a janela de arquivos do sistema e começa em Downloads. **Se a janela não aparecer**, procure-a na barra de tarefas ou no Dock, ou pressione **Enter** no terminal para fechá-la e digitar o caminho. Também é possível arrastar o ZIP ou a pasta para a janela do terminal. O arquivo gerado fica ao lado do ZIP ou dentro da pasta analisada. As novas cópias recebem um número no nome. Se essa pasta não aceitar gravação, o relatório vai para Downloads.
+## Comece por aqui
 
-## Como ler o resultado
+### 1. Peça os seus dados ao Instagram
 
-| Lista | O que o FollowLens mostra |
-| --- | --- |
-| Me seguem, mas não sigo | Seguidores que você não segue de volta. |
-| Sigo, mas não me seguem | Contas que você segue e que não seguem você de volta. |
-| Melhores Amigos | A lista definida por você no Instagram. |
-| Pendentes de seguir | Solicitações enviadas que aguardavam resposta na data da exportação. |
+Entre na [página de exportação do Instagram](https://accountscenter.instagram.com/info_and_permissions/dyi/) e crie uma
+exportação para o dispositivo. Troque estas três opções:
 
-O relatório retrata o momento da exportação. Se o nome da pasta ou do ZIP não informar a data, o cabeçalho mostra **Gerado em** com a data em que o HTML foi criado. Escolha **todo o período** e inclua as quatro listas. Uma lista ausente aparece com um traço, uma lista vazia mostra zero e um resultado parcial recebe um asterisco. A comparação entre seguidores e contas seguidas exige as duas listas.
+| Campo | Vem assim | Deixe assim |
+| --- | --- | --- |
+| Personalizar informações | Tudo | Só **“Seguidores e seguindo”** |
+| Intervalo de datas | “Ano passado” | **“Desde o início”** |
+| Formato | “HTML” | **“JSON”** |
 
-Na página, pressione **/** para pesquisar e **Esc** para limpar a busca. As setas alternam entre as listas quando uma delas está em foco. A busca considera somente a lista ativa. Cada aba conserva busca, ordenação, página e quantidade de perfis por página enquanto o relatório estiver aberto. O botão Voltar do navegador recupera a aba anterior. A página começa com 25 perfis. Para listas grandes, prefira a paginação à opção **Todos**. O tema acompanha o sistema e pode ser alterado no cabeçalho.
+O Instagram avisa por e-mail quando o arquivo fica pronto, em geral em minutos. Baixe o ZIP em até 4 dias e guarde como
+veio. Tela por tela, com o caminho no celular: [Como exportar os dados do Instagram](docs/como-exportar.md).
 
-## Uso pelo terminal
+### 2. Abra no FollowLens
 
-No Windows, use `py -3` no lugar de `python3`. Execute os comandos na pasta deste projeto.
+1. Instale o [Python 3.10 ou mais recente](https://www.python.org/downloads/).
+2. Baixe o **[`followlens.zip`](https://github.com/guilhermehenn/followlens/releases/latest/download/followlens.zip)** e
+   extraia a pasta inteira.
+3. Abra o atalho do seu sistema e aperte **Enter** para escolher o ZIP do Instagram:
 
-```sh
-python3 followlens.py --demo --abrir
-python3 followlens.py "instagram.zip" --abrir
-python3 followlens.py "pasta extraída" -o "minhas conexoes.html"
-python3 followlens.py --ajuda
-```
+   | Sistema | Atalho |
+   | --- | --- |
+   | Windows 10 e 11 | Dois cliques em `FollowLens.bat`, ou arraste o ZIP para cima dele. Se o Windows avisar: Mais informações › **Executar assim mesmo**. |
+   | macOS | Dois cliques em `FollowLens.command`. Se for bloqueado: Ajustes do Sistema › Privacidade e Segurança › **Abrir Mesmo Assim**. |
+   | Linux | `sh FollowLens.sh` |
 
-Para executar com entrada ou saída redirecionada, passe o caminho do ZIP ou da pasta como argumento, ou use `--demo`. O programa usa UTC−03:00 por padrão. Para usar o horário do computador, passe `--fuso=local`. Use `--sem-cor` para desligar as cores ou `--simples` para uma interface de texto. O [guia de uso](docs/USO.md) cobre todas as opções, os limites de leitura e a solução de problemas.
+4. Aperte **Enter** de novo para abrir o relatório. Ele fica salvo ao lado do ZIP.
+
+Só quer dar uma olhada? Escolha **4** no menu e aperte **Enter** para ver um exemplo.
+
+<p align="center">
+  <img src="docs/img/terminal.png" alt="Menu do FollowLens no terminal: escolher o ZIP, escolher a pasta, como exportar, ver um exemplo e sair" width="640">
+</p>
+
+## O que você recebe
+
+- **Quatro listas** com busca, ordem e datas, em uma página que funciona sem internet, no celular e no papel.
+- **Números honestos:** lista que não veio aparece com um traço, e resultado parcial vem marcado e explicado.
+- **Um arquivo só:** o relatório leva os próprios estilos, fontes e código, e é impedido de carregar qualquer outra coisa.
+- **Contas grandes:** 50 mil perfis em menos de um segundo.
+
+Todas as opções, os atalhos de teclado e a solução de problemas: [Como usar](docs/como-usar.md).
 
 ## Privacidade
 
-O FollowLens abre apenas as listas necessárias dentro do ZIP. A análise e a geração do HTML funcionam offline. A página inclui os estilos, as fontes e o JavaScript. Com JavaScript desativado, as listas continuam disponíveis em uma versão simplificada. Clicar em **Ver perfil** ou no identificador da lista simplificada abre o Instagram no navegador.
-
-**Mantenha o ZIP e o relatório fora do repositório.** Mesmo quando a busca mostra apenas um perfil, o HTML e a impressão incluem todos os perfis das quatro listas disponíveis. As imagens deste README usam a demonstração, que desativa os links de perfil.
+O ZIP e o relatório têm as suas listas completas. Não publique e não anexe em uma issue. O FollowLens não faz nenhum
+acesso à internet. O navegador só abre o Instagram quando você clica em um perfil ou na página de exportação.
+Mais na [política de segurança](SECURITY.md).
 
 ## Desenvolvimento
 
 ```sh
-python3 -I -B -m unittest discover -s tests -v
-python3 -I -B tools/build.py
-python3 dist/followlens.py --versao
+python3 src --demo --abrir
+python3 -m unittest discover -s tests
+python3 tools/build.py
 ```
 
-O código está em [src/followlens](src/followlens). O [script de distribuição](tools/build.py) reúne os módulos e os arquivos da interface em `dist/followlens.py` e gera um ZIP portátil acompanhado de um arquivo de verificação SHA-256. O pacote portátil contém os três iniciadores e o guia de uso. Uma tag `vX.Y.Z` monta o pacote no GitHub Actions, gera um atestado de procedência e abre um rascunho da versão.
-
-- [Como contribuir e testar](CONTRIBUTING.md)
-- [Privacidade e comunicação de falhas](SECURITY.md)
-- [Histórico de versões](CHANGELOG.md)
+Só usa a biblioteca padrão do Python. Como o código está organizado e como uma versão é publicada:
+[CONTRIBUTING](CONTRIBUTING.md).
 
 ## Licença
 
-O código do FollowLens está sob a [licença MIT](LICENSE). A fonte Inter é distribuída sob a [SIL Open Font License 1.1](src/followlens/web/Inter-OFL.txt), aplicável aos arquivos da fonte.
+[MIT](LICENSE). A fonte Inter usa a [SIL Open Font License 1.1](src/followlens/web/OFL.txt).
 
-Projeto independente, sem vínculo com a Meta ou o Instagram.
+Projeto independente, sem vínculo com a Meta ou com o Instagram.

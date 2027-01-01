@@ -1,6 +1,61 @@
-# Histórico de versões
+# Mudanças
 
-## 1.1.6 · 21 de dezembro de 2026
+Todas as mudanças relevantes do FollowLens ficam registradas aqui. O formato segue o
+[Keep a Changelog](https://keepachangelog.com/pt-BR/1.1.0/), e as versões seguem o
+[Versionamento Semântico](https://semver.org/lang/pt-BR/).
+
+## [Não lançado]
+
+## [1.2.0] - 2027-01-01
+
+Marca nova, relatório e terminal redesenhados e o passo a passo para pedir os dados ao Instagram dentro do próprio
+programa. Para atualizar, extraia o `followlens.zip` em uma pasta nova. Os relatórios antigos continuam funcionando.
+
+*English: new brand, redesigned report and terminal, and the Instagram export steps inside the program. The package now
+ships the source itself.*
+
+### Adicionado
+
+- **Como exportar do Instagram**, do pedido ao relatório: opção **3** do menu (que também abre a página certa),
+  `--como-exportar`, botão **Como atualizar** no relatório, `LEIA-ME.txt` no pacote e `docs/como-exportar.md`.
+- Aviso quando todas as datas cabem em um ano: é o sinal de que o período da exportação ficou em "Ano passado".
+- O ZIP ou a pasta podem ser arrastados direto para o menu.
+- Todo erro agora diz o que fazer a seguir.
+- `UI_ASCII=1` troca os símbolos do terminal por texto comum.
+- Link fixo de download: `releases/latest/download/followlens.zip`.
+
+### Alterado
+
+- **Marca:** dois círculos finos que se cruzam em uma lente, em grafite, creme e um verde só.
+- **Relatório:** visual mais limpo, tema claro e escuro, tipografia Inter e linhas inteiras clicáveis. A ordem e a
+  quantidade por página usam uma lista suspensa própria, igual em todos os navegadores e com teclado completo.
+- **Terminal:** visual novo, com menu, resumo e caixas de resultado e de erro.
+- O pacote leva o código-fonte como ele é, em `src/`, no lugar de um `followlens.py` gerado. Para usar sem os atalhos:
+  `python3 src`.
+- O repositório, o ZIP e a pasta passam a se chamar `followlens`, em minúsculas.
+- Códigos de saída: `1` quando algo não dá certo e `2` só para opção inválida.
+- "Pendentes de seguir" agora é "Pedidos pendentes", e a demonstração grava `FollowLens-Exemplo.html`.
+- A publicação de uma versão é feita inteira pela tag, depois de rodar os testes e abrir o ZIP no Windows e no Linux.
+  Um ensaio manual faz o mesmo caminho sem publicar.
+
+### Corrigido
+
+- Um arquivo que não é a exportação, como um relatório do próprio FollowLens, recebe uma explicação própria, e não o erro genérico.
+- No Windows, uma exportação extraída em uma pasta do OneDrive era recusada como se fosse um atalho.
+- No Windows, o relatório abre no navegador mesmo em uma pasta com acento no nome. No macOS, abrir o relatório não
+  pede mais a permissão de Automação com o Python 3.14.
+- Soltar vários arquivos sobre o `FollowLens.bat` mostra o que fazer, em vez de fechar a janela.
+- Escolher o ZIP errado orienta a conferir o arquivo, em vez de mandar pedir uma nova exportação.
+- Um ZIP preparado para gastar memória é recusado logo na leitura.
+- Erros de opção na linha de comando aparecem em português.
+
+### Removido
+
+- `--no-color`. Use `--sem-cor` ou a variável `NO_COLOR`.
+- A opção **3** antiga, de colar o caminho: agora basta colar no próprio menu.
+- `python -m followlens`. Quem instala pelo pip usa o comando `followlens`.
+
+## [1.1.6] - 2026-12-21
 
 - **Correção do seletor travado.** O seletor de ZIP e de pasta podia abrir escondido atrás do terminal. O programa parecia parado e nem Ctrl+C respondia. Agora o seletor roda em um processo separado e usa a janela de arquivos do sistema: o Explorador de Arquivos do Windows abre na frente do console, o macOS usa o diálogo do Finder sem pedir permissão de Automação e o Linux usa o zenity ou o kdialog, com o Tkinter como alternativa.
 - Enquanto o seletor está aberto, o terminal diz onde procurar a janela. **Enter** no terminal fecha o seletor e libera o caminho digitado, colado ou arrastado. O texto digitado com a janela aberta aparece na tela e vale como caminho. No macOS e no Linux, Ctrl+C também fecha o seletor. Um Enter repetido ao escolher a opção do menu não fecha a janela recém-aberta.
@@ -13,26 +68,26 @@
 - Uma tag `v*` testa o código nos três sistemas, monta o pacote no GitHub Actions, gera o atestado de procedência e cria um rascunho da versão com estas notas.
 - Novos testes do seletor rodam nos três sistemas sem abrir janelas. As capturas do README mostram a versão atual.
 
-## 1.1.5 · 19 de dezembro de 2026
+## [1.1.5] - 2026-12-19
 
 - O FollowLens passa a ter a licença MIT. O arquivo `LICENSE` está no repositório e no pacote portátil, e o `pyproject.toml` informa a licença, o autor e os endereços do projeto.
 - O README principal agora está em inglês, com a versão em português em `README.pt-BR.md`. O link de download sempre leva à versão mais recente.
 - Os guias de contribuição e de segurança estão em inglês. O de segurança aponta direto para o relato privado de falhas.
 - O programa não muda: a análise e o relatório são os mesmos da 1.1.4.
 
-## 1.1.4 · 19 de dezembro de 2026
+## [1.1.4] - 2026-12-19
 
 - Sem origem explícita, o FollowLens exige entrada e saída de terminal interativas. Ao redirecionar qualquer uma delas, a execução pede um caminho e termina com código 2, sem abrir o seletor nem gerar HTML.
 - O Windows confirma se o dispositivo é um console antes de oferecer o menu. Isso evita confundir o dispositivo NUL com o teclado.
 - Os testes de entrada ausente e de menu bloqueiam o seletor gráfico real e verificam a recusa com entrada nula, pipe ou saída capturada.
 
-## 1.1.3 · 19 de dezembro de 2026
+## 1.1.3 - 2026-12-19
 
 - No Windows, ao arrastar um único ZIP para o iniciador, os avisos de Python ausente ou de falha ao abrir o navegador permanecem visíveis. A geração bem-sucedida do HTML mantém o código de saída 0 mesmo quando o navegador não abre.
 - O README identifica o download portátil e oferece as duas capturas em tamanho integral.
 - A automação confere o ZIP gerado nos três sistemas. As ações do GitHub têm revisões fixadas e atualizações propostas pelo Dependabot.
 
-## 1.1.2 · 19 de dezembro de 2026
+## 1.1.2 - 2026-12-19
 
 - O terminal orienta sobre a exportação JSON e mostra a ação de Enter. A tecla **?** abre o guia. Terminais estreitos usam textos menores e fundos claros reconhecidos recebem cores mais escuras.
 - Se o navegador falhar ao abrir pelo menu, o caminho continua disponível e uma nova tentativa usa o mesmo HTML. Caminhos com espaços e parênteses escapados são aceitos no terminal POSIX.
@@ -40,7 +95,7 @@
 - Cada aba guarda busca, ordenação, página e tamanho da página. O seletor fica perto da busca e mantém o foco. As abas respeitam os atalhos do navegador. Links diretos incluem o título e os filtros na tela.
 - O relatório dá prioridade à primeira lista com perfis quando nenhuma aba é indicada. O título de pedidos enviados mostra o fuso. O botão de retorno aos filtros facilita a navegação em listas longas.
 
-## 1.1.1 · 19 de dezembro de 2026
+## 1.1.1 - 2026-12-19
 
 - A importação só processa rótulos presentes e lê os separadores das listas JSON em uma passagem. O HTML reaproveita a formatação de datas iguais e preserva o horário individual de cada pedido.
 - O leitor rejeita chaves JSON repetidas e identifica todos os subitens em registros com usuário explícito. Identificadores com pontos nas extremidades, URLs interrompidas por caracteres de controle e o caminho incompleto `/_u/` deixam de gerar perfis indevidos.
@@ -49,7 +104,7 @@
 - As abas acompanham o endereço e o histórico do navegador. Os nomes acessíveis incluem os títulos das abas e a ação Ver perfil. A prévia de impressão devolve o foco ao perfil anterior. A tecla Esc também limpa a busca quando o botão Limpar está em foco.
 - O cartão com 200 mil perfis mantém a contagem em uma linha em telas intermediárias. Testes adicionais cobrem essas mudanças no gerador e no navegador.
 
-## 1.1.0 · 19 de dezembro de 2026
+## 1.1.0 - 2026-12-19
 
 - O relatório monta as linhas da página atual e carrega a opção **Todos** em lotes. A busca e a ordenação mantêm o estado de cada lista.
 - A leitura das listas JSON usuais decodifica um registro por vez. A comparação dispensa conjuntos intermediários e compartilha as contagens com o terminal.
@@ -58,7 +113,7 @@
 - A leitura sem JavaScript usa listas simplificadas, com nomes, datas e links disponíveis. A impressão inclui todos os perfis e preserva a consulta ao voltar.
 - O código-fonte inclui testes adicionais, uma verificação opcional no navegador e uma ferramenta para medir o desempenho com dados fictícios.
 
-## 1.0 · 19 de dezembro de 2026
+## 1.0.0 - 2026-12-19
 
 Primeira versão com o nome FollowLens.
 
@@ -68,3 +123,9 @@ Primeira versão com o nome FollowLens.
 - Relatório HTML com tema do sistema, busca, ordenação, paginação e links para os perfis em nova aba.
 - Avisos para listas ausentes ou parciais e preservação dos relatórios existentes.
 - Código-fonte modular, distribuição portátil e testes automatizados nas duas versões.
+
+[Não lançado]: https://github.com/guilhermehenn/followlens/compare/v1.2.0...HEAD
+[1.2.0]: https://github.com/guilhermehenn/followlens/compare/v1.1.6...v1.2.0
+[1.1.6]: https://github.com/guilhermehenn/followlens/compare/v1.1.5...v1.1.6
+[1.1.5]: https://github.com/guilhermehenn/followlens/compare/v1.1.4...v1.1.5
+[1.1.4]: https://github.com/guilhermehenn/followlens/releases/tag/v1.1.4

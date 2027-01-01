@@ -1,6 +1,6 @@
+# O Git guarda tudo com LF e troca na hora de baixar. CRLF só no que abre no Windows.
 * text=auto eol=lf
 *.bat text eol=crlf
-*.command text eol=lf
-*.sh text eol=lf
+LEIA-ME.txt text eol=crlf
 *.png binary
-*.woff binary
+*.woff2 binary

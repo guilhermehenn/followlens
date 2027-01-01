@@ -5,18 +5,19 @@ build-backend = "setuptools.build_meta"
 [project]
 name = "followlens"
 dynamic = ["version"]
-description = "Local, offline reports of your Instagram connections."
+description = "Who follows you and who you follow on Instagram, from your own data export. Offline."
 readme = "README.md"
 license = "MIT"
-license-files = ["LICENSE", "src/followlens/web/Inter-OFL.txt"]
+license-files = ["LICENSE", "src/followlens/web/OFL.txt"]
 authors = [{ name = "Guilherme Henn" }]
 requires-python = ">=3.10"
 dependencies = []
 
 [project.urls]
-Homepage = "https://github.com/guilhermehenn/FollowLens"
-Releases = "https://github.com/guilhermehenn/FollowLens/releases"
-Issues = "https://github.com/guilhermehenn/FollowLens/issues"
+Homepage = "https://github.com/guilhermehenn/followlens"
+Releases = "https://github.com/guilhermehenn/followlens/releases"
+Issues = "https://github.com/guilhermehenn/followlens/issues"
+Changelog = "https://github.com/guilhermehenn/followlens/blob/main/CHANGELOG.md"
 
 [project.scripts]
 followlens = "followlens.cli:main"
@@ -30,3 +31,12 @@ include = ["followlens*"]
 
 [tool.setuptools.package-data]
 followlens = ["web/*"]
+
+[tool.ruff]
+line-length = 120
+target-version = "py310"
+
+[tool.ruff.lint]
+select = ["E", "F", "W", "I", "B", "UP", "C4", "SIM", "RUF"]
+# RUF001-003: os textos em português usam aspas curvas e travessões de propósito.
+ignore = ["RUF001", "RUF002", "RUF003"]

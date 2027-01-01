@@ -1,7 +1,26 @@
+# As actions são fixadas pelo SHA do commit, com a versão no comentário; o Dependabot troca os dois.
+# cooldown: a versão nova só é proposta 7 dias depois de sair. Correções de segurança não esperam.
 version: 2
 updates:
-  - package-ecosystem: "github-actions"
-    directory: "/"
+  - package-ecosystem: github-actions
+    directory: /
     schedule:
-      interval: "weekly"
-    open-pull-requests-limit: 2
+      interval: weekly
+    cooldown:
+      default-days: 7
+    commit-message:
+      prefix: ci
+    groups:
+      actions:
+        patterns: ["*"]
+  - package-ecosystem: pip
+    directory: /tests
+    schedule:
+      interval: monthly
+    cooldown:
+      default-days: 7
+    commit-message:
+      prefix: ci
+    groups:
+      testes:
+        patterns: ["*"]

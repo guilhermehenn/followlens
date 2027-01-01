@@ -1,22 +1,26 @@
-"""Regras de comparação e contagens compartilhadas pelo terminal e pelo HTML."""
-from __future__ import annotations
+"""Tipos e regras de comparação usados pela leitura, pelo terminal e pelo relatório."""
 
 from dataclasses import dataclass, field
 from datetime import date
 from typing import NamedTuple
 
-# Solicitações recentes ou recebidas não são pedidos enviados ainda pendentes.
+# "recent_follow_requests" e os pedidos recebidos ficam de fora: não são pedidos enviados em aberto.
 PENDING = "pending_follow_requests"
 KINDS = {
     "followers": "Seguidores",
     "following": "Seguindo",
     "close_friends": "Melhores Amigos",
-    PENDING: "pedidos enviados pendentes",
+    PENDING: "Pedidos pendentes",
 }
 
 
 class ReportError(Exception):
-    """Falha que pode ser explicada sem exibir registros pessoais."""
+    """Falha que o usuário consegue resolver: o que houve e o que fazer, sem dados pessoais."""
+
+    def __init__(self, cause: str, action: str = ""):
+        super().__init__(cause)
+        self.cause = cause
+        self.action = action
 
 
 class Profile(NamedTuple):
@@ -39,7 +43,8 @@ def br(number: int | None, partial: bool = False) -> str:
 
 @dataclass(slots=True)
 class Results:
-    # None distingue uma lista indisponível de um conjunto vazio de perfis.
+    """None marca uma lista indisponível; um dicionário vazio, uma lista sem perfis."""
+
     lists: dict[str, Accounts | None]
     warnings: list[str] = field(default_factory=list)
     unavailable: dict[str, str] = field(default_factory=dict)
@@ -47,23 +52,24 @@ class Results:
 
     @property
     def partial_comparison(self) -> bool:
-        return "followers" in self.partial or "following" in self.partial
+        return not self.partial.isdisjoint(("followers", "following"))
 
     def totals(self, mutual: int | None) -> tuple[str, str, str]:
         def count(kind: str) -> str:
             people = self.lists[kind]
-            return br(len(people) if people is not None else None, kind in self.partial)
+            return br(None if people is None else len(people), kind in self.partial)
 
         return count("followers"), count("following"), br(mutual, self.partial_comparison)
 
 
 @dataclass(frozen=True, slots=True)
 class Category:
+    """Uma das quatro listas do relatório, já em ordem."""
+
     key: str
     title: str
     description: str
-    heading: str
-    symbol: str
+    column: str
     people: list[str] | None
     source: Accounts
     empty_text: str
@@ -71,7 +77,7 @@ class Category:
 
     @property
     def count(self) -> str:
-        return br(len(self.people) if self.people is not None else None, self.partial)
+        return br(None if self.people is None else len(self.people), self.partial)
 
 
 def alphabetical(user: str) -> tuple[str, str]:
@@ -79,11 +85,12 @@ def alphabetical(user: str) -> tuple[str, str]:
 
 
 def recent(accounts: Accounts, exclude: Accounts | None = None) -> list[str]:
-    users = (user for user in accounts if not exclude or user not in exclude)
+    users = accounts if not exclude else (user for user in accounts if user not in exclude)
     return sorted(users, key=lambda user: (-accounts[user].stamp, *alphabetical(user)))
 
 
 def categories(report: Results) -> tuple[list[Category], int | None]:
+    """Devolve as quatro listas e quantas pessoas se seguem dos dois lados."""
     followers = report.lists["followers"]
     following = report.lists["following"]
     close = report.lists["close_friends"]
@@ -92,33 +99,36 @@ def categories(report: Results) -> tuple[list[Category], int | None]:
     if followers is not None and following is not None:
         only_followers = recent(followers, following)
         only_following = recent(following, followers)
-        # Os demais seguidores também estão em "seguindo". Dispensa um terceiro conjunto.
         mutual = len(followers) - len(only_followers)
 
-    unavailable = "Comparação indisponível. São necessárias as listas completas de seguidores e de quem você segue."
+    no_comparison = "Para comparar, a exportação precisa ter as listas de seguidores e de quem você segue."
+    complete = bool(followers and following) and not report.partial_comparison
+    nobody = "Nenhum perfil nesta lista."
     return [
         Category(
-            "seguem", "Me seguem, mas não sigo", "Quem segue você e você não segue de volta",
-            "Segue você desde", "entrando", only_followers, followers or {},
-            unavailable if only_followers is None else "Nenhum perfil nesta lista de seguidores.",
+            "seguem", "Me seguem, mas não sigo", "Seguem você, e você não segue de volta", "Segue você desde",
+            only_followers, followers or {},
+            no_comparison if only_followers is None else
+            "Você segue de volta todos os seus seguidores." if complete else nobody,
             report.partial_comparison,
         ),
         Category(
-            "sigo", "Sigo, mas não me seguem", "Quem você segue e não segue você de volta",
-            "Você segue desde", "saindo", only_following, following or {},
-            unavailable if only_following is None else "Nenhum perfil nesta lista de contas que você segue.",
+            "sigo", "Sigo, mas não me seguem", "Você segue, e não seguem você de volta", "Você segue desde",
+            only_following, following or {},
+            no_comparison if only_following is None else
+            "Todo mundo que você segue também segue você." if complete else nobody,
             report.partial_comparison,
         ),
         Category(
-            "amigos", "Melhores Amigos", "Melhores Amigos", "Nome no Instagram", "estrela",
-            sorted(close, key=alphabetical) if close is not None else None, close or {},
+            "amigos", "Melhores Amigos", "Sua lista de Melhores Amigos", "Nome",
+            None if close is None else sorted(close, key=alphabetical), close or {},
             report.unavailable.get("close_friends", "Sua lista de Melhores Amigos está vazia."),
             "close_friends" in report.partial,
         ),
         Category(
-            "pendentes", "Pendentes de seguir", "Pedidos que você enviou e que ainda aguardavam resposta",
-            "Pedido enviado em", "relogio", recent(pending) if pending is not None else None, pending or {},
-            report.unavailable.get(PENDING, "Você não tinha pedidos enviados pendentes na exportação."),
+            "pendentes", "Pedidos pendentes", "Pedidos para seguir que você enviou e ainda não tiveram resposta",
+            "Enviado em", None if pending is None else recent(pending), pending or {},
+            report.unavailable.get(PENDING, "Você não tinha pedidos pendentes no dia da exportação."),
             PENDING in report.partial,
         ),
     ], mutual

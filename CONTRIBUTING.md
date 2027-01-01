@@ -1,98 +1,136 @@
-# Contributing to FollowLens
+# Contributing · Como contribuir
 
-To report a bug, note your operating system, Python version and FollowLens version, and the steps to reproduce it with made-up data. If the problem could expose personal data, read [SECURITY.md](SECURITY.md) first. Issues and pull requests in English or Portuguese are welcome.
+[English](#english) · [Português](#português)
 
-## Development environment
+Everyone who takes part follows the [code of conduct](CODE_OF_CONDUCT.md). · Quem participa segue o
+[código de conduta](CODE_OF_CONDUCT.md).
 
-Use Python 3.10 or newer. The generator, the Python tests and the portable build use only the standard library. On Windows, replace `python3` with `py -3`.
+## English
 
-```sh
-python3 followlens.py --demo --abrir
-python3 -I -B -m unittest discover -s tests -v
-python3 -I -B tools/build.py
-```
+Thanks for your interest. FollowLens reads personal data, so every change goes through review and the tests.
 
-To run the tests again against the portable script on Linux or macOS, run this from the project root:
+### Before you start
 
-```sh
-FOLLOWLENS_SCRIPT=dist/followlens.py python3 -I -B -m unittest discover -s tests -v
-```
+- **Found a problem?** Open an issue with the **Problem** form, using made-up data.
+- **Have an idea?** Open an issue with the **Idea** form before writing code.
+- **Found a security issue?** Don't open a public issue: see [SECURITY.md](SECURITY.md).
 
-In PowerShell, use these commands:
+### Running it
 
-```powershell
-$env:FOLLOWLENS_SCRIPT = "dist/followlens.py"
-py -3 -I -B -m unittest discover -s tests -v
-Remove-Item Env:FOLLOWLENS_SCRIPT
-```
-
-The build command checks the seven files and the ZIP permissions before writing the SHA-256 checksum. To check a downloaded copy against the source code of the same version, run `python3 -I -B tools/build.py --verificar "path/FollowLens-X.Y.Z.zip"`. Packages built by the release workflow can also be checked with `gh attestation verify FollowLens-X.Y.Z.zip -R guilhermehenn/FollowLens`. The checker compares the file contents without extracting or running them. Also use the published SHA-256 to check the bytes of the whole ZIP.
-
-GitHub Actions runs both test suites on Linux, macOS and Windows with Python 3.10 and 3.14. Tests that only apply to one system are marked as skipped on the others. The workflow runs on changes to `main`, tags starting with `v`, pull requests and manual runs. The actions are pinned to a commit. Review Dependabot's weekly pull requests before merging them.
-
-The tests use made-up data, and none of them asks you to pick a personal export. To check the no-input mode on its own, run `python3 -I -B -X utf8 -m unittest discover -s tests -p test_cli.py -k entrada -v`. Calls without a source must exit with code 2 when input or output is redirected. On Windows, NUL may report `isatty()` as true, so the detection confirms the console with [GetConsoleMode](https://learn.microsoft.com/en-us/windows/console/getconsolemode). See the [Python documentation on stdin](https://docs.python.org/3/library/sys.html#sys.stdin).
-
-## Performance and interface
-
-The benchmark uses a temporary made-up export. The time covers a full Python run up to writing the HTML. Building the test ZIP is not measured. To compare two versions in the same environment, pass the paths of both scripts at the end of the command.
+You need Python 3.10 or newer, and nothing else. On Windows, use `py -3` instead of `python3`.
 
 ```sh
-python3 -I -B tools/benchmark.py --perfis 50000 --repeticoes 5
+python3 src --demo --abrir
+python3 -m unittest discover -s tests
+python3 tools/build.py
 ```
 
-The optional interface test uses Node.js and Playwright Core. Version 1.66.1 of Playwright Core was used in the last review. The released program needs neither of them, so install them only in your development environment.
+The report tests in a real browser and the style check are optional on your computer and always run in CI:
 
 ```sh
-npm install --no-save --package-lock=false --ignore-scripts playwright-core@1.66.1
-npx playwright-core install firefox webkit
-node tests/browser.cjs firefox webkit
+pip install -r tests/requirements.txt
+python -m playwright install chromium
+python -m unittest discover -s tests -p test_interface.py
+ruff check
 ```
 
-The test creates throwaway data, blocks HTTP connection attempts and checks printing, the no-JavaScript mode, the keyboard, the filters and widths from 320 to 1440 px. Set `FOLLOWLENS_LARGE=1` to include the report with 200,000 profiles and check the counters at the interface breakpoints. The `PYTHON`, `FOLLOWLENS_SCRIPT` and `BROWSER_PATH` variables choose the Python, the generator and the executable of a single browser.
+### Where things are
 
-## Where to change things
-
-| Path | Responsibility |
+| Path | What it does |
 | --- | --- |
-| `followlens.py` | Runs from the source code, without installing. |
-| `src/followlens/cli.py` and `terminal.py` | Arguments, menu, messages and terminal output. |
-| `src/followlens/picker.py` | Native file and folder pickers, run in a separate process: `osascript` on macOS, zenity or kdialog on Linux and Tk everywhere else. |
-| `src/followlens/reader.py` | Finding and selectively reading the ZIP or folder, JSON and limits. |
-| `src/followlens/profiles.py` | Normalizing usernames, labels, names and dates. |
-| `src/followlens/model.py` | Types, list comparison, counts and partial-result flags. |
-| `src/followlens/report.py` and `web/` | Writing the report, markup, CSS, JavaScript and fonts. |
-| `src/followlens/demo.py` | Made-up data used in the demo. |
-| `tests/` | End-to-end tests with temporary files. |
-| `tools/benchmark.py` | Made-up data generation and CLI timing. |
-| `tools/build.py` | Builds the portable package from an explicit list of files. Also prints the version (`--versao`) and the release notes (`--notas`). |
-| `tools/testar_seletor.py` | Manual check of the file picker on the current system. |
+| `src/followlens/cli.py` | Command-line options and exit codes. |
+| `src/followlens/app.py` | The flow: menu, choosing the export, creating and opening the report. |
+| `src/followlens/terminal.py`, `console.py` | What shows in the terminal; keyboard and colors on each system. |
+| `src/followlens/picker.py`, `desktop.py` | File picker in a separate process; Downloads folder and browser. |
+| `src/followlens/reader.py`, `profiles.py`, `model.py` | Reading the ZIP or folder, validating usernames, comparing the lists. |
+| `src/followlens/report.py`, `web/` | The report: HTML, CSS, JavaScript and font. |
+| `src/followlens/guide.py` | The Instagram export steps shown in the terminal and in the report. |
+| `tools/build.py` | Builds `dist/followlens-X.Y.Z.zip`, the checksum and the release notes. |
+| `docs/marca/`, `docs/img/` | Brand files and screenshots. |
 
-Edit the files in `src/`. The build writes the current version's files to `dist/`. When you change `ReportRow`, also check how `web/report.js` reads the tuples and the no-JavaScript list. When you add modules or resources, update the list of entries in `tools/build.py`. For a new version, update the version in `src/followlens/__init__.py`, the version tests, the title of `docs/USO.md`, the screenshots and the changelog.
+### Code rules
 
-The interface, the usage guide and the changelog are written in Brazilian Portuguese. Keep new interface text in Portuguese.
+- **Only the Python standard library**, 3.10 or newer, on Windows, macOS and Linux.
+- **Code in English; interface, docs and tests in Brazilian Portuguese.** Short sentences. Every error says what to do.
+- **A comment explains why**, never what the line already says.
+- **No real data** in code, tests, screenshots or issues.
+- If Instagram changes its screens, update `guide.py`, `docs/como-exportar.md` and `LEIA-ME.txt` together. A test checks
+  that the three match.
 
-## File picker
+### Pull requests
 
-The picker never runs inside the FollowLens process. A window hidden behind the terminal used to make the program look frozen, and Ctrl+C could not reach it. Now the terminal waits in short steps, so **Enter** closes the picker and asks for the path. A path typed or dragged into the terminal while the picker is open is used directly. On macOS and Linux, Ctrl+C works too; on Windows, cmd.exe would also ask to end the batch job, so the interface only mentions Enter. The unit tests in `tests/test_seletor.py` use fake dialogs and never open a window.
+- One change per pull request, with the why in the description. Every fixed bug gets a test.
+- Commit messages in the [Conventional Commits](https://www.conventionalcommits.org/) format, in Portuguese:
+  `fix(leitura): aceita exportação sem Melhores Amigos`.
+- Update `CHANGELOG.md` under "Não lançado". CI has to pass. Pull requests go in with a squash merge.
 
-Before a release, open the picker on each system you can reach. Check that the window appears in front of the terminal, that cancelling returns to the menu and that pressing Enter in the terminal closes it:
+### Publishing a version
+
+Update the version in `src/followlens/__init__.py` and in the first line of `LEIA-ME.txt`, and the section in
+`CHANGELOG.md`. After the merge, rehearse with **Actions › Release › Run workflow**, which does everything except
+publishing. Then the `vX.Y.Z` tag builds, tests and publishes the release.
+
+## Português
+
+Obrigado pelo interesse. O FollowLens lê dados pessoais, então toda mudança passa por revisão e pelos testes.
+
+### Antes de começar
+
+- **Achou um problema?** Abra uma issue com o formulário **Problema**, com dados fictícios.
+- **Tem uma ideia?** Abra uma issue com o formulário **Ideia** antes de escrever código.
+- **Achou uma falha de segurança?** Não abra uma issue pública: veja o [SECURITY.md](SECURITY.md).
+
+### Como rodar
+
+Precisa do Python 3.10 ou mais recente, e mais nada. No Windows, use `py -3` no lugar de `python3`.
 
 ```sh
-python3 tools/testar_seletor.py 4
+python3 src --demo --abrir
+python3 -m unittest discover -s tests
+python3 tools/build.py
 ```
 
-On Linux there is also an end-to-end test with real windows. It needs an X session (Xvfb works), `xdotool`, `xclip`, `zenity`, `kdialog`, `python3-tk` and `pexpect`. The instructions are at the top of `tests/seletor_linux.py`.
+Os testes do relatório em um navegador e a conferência de estilo são opcionais no seu computador e sempre rodam no CI:
 
-## Releases
+```sh
+pip install -r tests/requirements.txt
+python -m playwright install chromium
+python -m unittest discover -s tests -p test_interface.py
+ruff check
+```
 
-1. Update the version in `src/followlens/__init__.py`, the version tests, the title of `docs/USO.md`, the screenshots and `CHANGELOG.md`.
-2. Merge into `main` and wait for the tests on the three systems.
-3. Create and push an annotated tag such as `v1.1.6`. The **Rascunho da versão** workflow runs both test suites on the three systems, checks that the tag matches the code, builds and verifies the ZIP, adds a provenance attestation and opens a draft release with the changelog notes. Only the last job can write to the repository.
-4. Review the draft on the **Releases** page and publish it.
+### Onde fica cada coisa
 
-## Before opening a pull request
+| Caminho | O que faz |
+| --- | --- |
+| `src/followlens/cli.py` | Opções da linha de comando e códigos de saída. |
+| `src/followlens/app.py` | O fluxo: menu, escolha da exportação, criação e abertura do relatório. |
+| `src/followlens/terminal.py`, `console.py` | O que aparece no terminal; teclado e cores de cada sistema. |
+| `src/followlens/picker.py`, `desktop.py` | Janela de escolha em outro processo; pasta Downloads e navegador. |
+| `src/followlens/reader.py`, `profiles.py`, `model.py` | Leitura do ZIP ou da pasta, conferência dos nomes de usuário, comparação das listas. |
+| `src/followlens/report.py`, `web/` | O relatório: HTML, CSS, JavaScript e fonte. |
+| `src/followlens/guide.py` | O passo a passo da exportação, mostrado no terminal e no relatório. |
+| `tools/build.py` | Monta o `dist/followlens-X.Y.Z.zip`, a soma de verificação e as notas da versão. |
+| `docs/marca/`, `docs/img/` | Arquivos da marca e capturas de tela. |
 
-- Use made-up profiles in examples, tests and screenshots.
-- Run the tests on both builds. If you change the interface, check a narrow screen, a wide one, keyboard navigation and the light and dark themes.
-- In demo mode, check the four tabs, search, sorting and pagination. For terminal changes, also check `--simples` and `--sem-cor`.
-- Review what goes into Git. Run `git diff --cached --check` and `git diff --cached --stat` before committing.
+### Regras do código
+
+- **Só a biblioteca padrão do Python**, 3.10 ou mais recente, no Windows, no macOS e no Linux.
+- **Código em inglês; interface, documentação e testes em português do Brasil.** Frases curtas. Todo erro diz o que fazer.
+- **Comentário explica o porquê**, nunca o que a linha já diz.
+- **Nada de dados reais** em código, testes, capturas ou issues.
+- Se o Instagram mudar as telas, atualize juntos o `guide.py`, o `docs/como-exportar.md` e o `LEIA-ME.txt`. Um teste
+  confere se os três combinam.
+
+### Pull requests
+
+- Uma mudança por pull request, com o porquê na descrição. Todo erro corrigido ganha um teste.
+- Mensagens de commit no formato [Conventional Commits](https://www.conventionalcommits.org/), em português:
+  `fix(leitura): aceita exportação sem Melhores Amigos`.
+- Atualize o `CHANGELOG.md` na seção "Não lançado". O CI tem de passar. O pull request entra com squash.
+
+### Publicar uma versão
+
+Atualize a versão em `src/followlens/__init__.py` e na primeira linha do `LEIA-ME.txt`, e a seção no `CHANGELOG.md`.
+Depois do merge, ensaie em **Actions › Release › Run workflow**, que faz tudo, menos publicar. Em seguida, a tag
+`vX.Y.Z` monta, testa e publica a versão.

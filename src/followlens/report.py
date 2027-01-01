@@ -1,236 +1,30 @@
-"""Monta as quatro listas e grava o relatório HTML autocontido."""
-
-from __future__ import annotations
+"""Grava o relatório: um único arquivo HTML, com estilos, fontes e código dentro dele."""
 
 import base64
 import errno
 import hashlib
 import html
 import json
-import math
 import os
 import re
+from collections.abc import Iterator
+from contextlib import suppress
 from datetime import date, datetime, tzinfo
 from functools import lru_cache
 from pathlib import Path
 from typing import NamedTuple, TextIO
 
 from . import __version__
-from .assets import FONT_BOLD, FONT_LICENSE, FONT_NORMAL, JAVASCRIPT, STYLES, TEMPLATE
-from .model import Category, Results, ReportError, categories, date_br
+from .guide import EXPORT_URL, STEPS
+from .model import Category, ReportError, Results, categories, date_br
 from .profiles import handle
 
-MONTHS = "jan fev mar abr mai jun jul ago set out nov dez".split()
-ARCHIVE_RX = re.compile(
-    r"instagram[-_]([a-zA-Z0-9_.]{1,30})[-_]([0-9]{4}[-_][0-9]{2}[-_][0-9]{2})(?=$|[. _-])",
-    re.I | re.ASCII,
-)
-
-
-@lru_cache(maxsize=4)
-def contours(index: int) -> str:
-    """Ilustrações vetoriais do cartão, sem imagens externas."""
-    paths = []
-    for i in range(18):
-        t = i / 17
-        cx, cy, rad = 166 - 11*t, 64 + 5*t, 27 + 61*t
-        points = []
-        for j in range(121):
-            a = 2 * math.pi * j / 120
-            amp = 0.015 + 0.13*t
-            radius = rad * (1 + amp * math.sin((3+index)*a+index+t*4.2)
-                            + amp * 0.42 * math.cos(2*a-t*3.3))
-            x = cx + radius*math.cos(a)*(1+t*0.26)
-            y = cy + radius*math.sin(a)
-            points.append(f"{x:.1f},{y:.1f}")
-        paths.append('<path d="M' + " ".join(points) + 'Z"/>')
-    return ('<svg viewBox="0 0 224 128" class="waves" aria-hidden="true" '
-            'fill="none" stroke="currentColor" stroke-width=".9">' + "".join(paths) + '</svg>')
-
-
-def tab_html(index: int, group: Category) -> str:
-    total = "indisponível"
-    if group.people is not None:
-        total = group.count.rstrip("*") + (" perfil" if len(group.people) == 1 else " perfis")
-        if group.partial:
-            total += ", resultado parcial"
-    cls = " wide-number" if len(group.count) >= 7 else ""
-    return f'''<a class="category {group.key}{cls}" id="show-{group.key}" href="#{group.key}" aria-controls="{group.key}" aria-label="{group.title}, {total}">
-    {contours(index)}<span class="badge"><svg class="i" viewBox="0 0 24 24" aria-hidden="true" focusable="false"><use href="#{group.symbol}"/></svg></span>
-    <span class="amount">{group.count}</span><span class="clabel">{group.title}</span>
-    </a>'''
-
-
-def date_pt(day: date) -> str:
-    return f"{day.day} {MONTHS[day.month-1]} {day.year:04d}"
-
-
-@lru_cache(maxsize=512)
-def report_dates(day: date) -> tuple[str, str]:
-    """Muitos perfis compartilham a data. O horário dos pedidos continua individual."""
-    return day.isoformat(), date_pt(day)
-
-
-class ReportRow(NamedTuple):
-    """Formato de cada item em template.profiles, consumido por report.js."""
-
-    user: str
-    name: str
-    timestamp: int
-    iso: str
-    label: str
-
-
-def report_row(user: str, group: Category, tz: tzinfo | None) -> ReportRow:
-    profile = group.source[user]
-    pending = group.key == "pendentes"
-    name = profile.name if pending or group.key == "amigos" else ""
-    if group.key != "amigos" and profile.stamp:
-        try:
-            moment = datetime.fromtimestamp(profile.stamp, tz)
-            iso, label = report_dates(moment.date())
-            if pending:
-                if tz is None:
-                    moment = moment.astimezone()
-                return ReportRow(user, name, profile.stamp, moment.isoformat(timespec="seconds"), label)
-            return ReportRow(user, name, profile.stamp, iso, label)
-        except (ValueError, OSError, OverflowError):
-            # A faixa de datas de fromtimestamp depende do sistema operacional.
-            pass
-    return ReportRow(user, name, 0, "", "")
-
-
-def static_row(row: ReportRow, demo: bool) -> str:
-    """Lista legível e navegável mesmo quando o navegador desativa JavaScript."""
-    user = row.user
-    name = f"<bdi>{html.escape(row.name)}</bdi>" if row.name else ""
-    hour = " · " + row.iso[11:16] if len(row.iso) > 10 else ""
-    when = f'<time datetime="{row.iso}">{row.label}{hour}</time>' if row.iso else ""
-    profile = f"@{user}"
-    if not demo:
-        profile = (
-            f'<a class="profile" href="https://www.instagram.com/{user}/" '
-            f'target="_blank" rel="noopener noreferrer">@{user}</a>'
-        )
-    return f'<li data-u="{user}">{profile}{name}{when}</li>\n'
-
-
-def write_section(out: TextIO, group: Category, tz: tzinfo | None, demo: bool) -> None:
-    attrs = ' data-unavailable="true"' if group.people is None else ""
-    if not group.people:
-        attrs += ' data-empty="true"'
-    zone = ""
-    if group.key == "pendentes" and group.people:
-        label = "fuso local da geração" if tz is None else str(tz).replace("-", "−")
-        zone = f' · <span class="zone">{html.escape(label)}</span>'
-    out.write(
-        f'<section class="listing {group.key}" id="{group.key}" aria-labelledby="show-{group.key}"{attrs}>\n'
-        f'<h2 class="list-heading">{group.description} <span>({group.count})</span>{zone}</h2>\n'
-    )
-    if not group.people:
-        out.write(f'<p class="list-empty">{html.escape(group.empty_text)}</p></section>\n')
-        return
-
-    out.write(
-        '<div class="table-wrap">\n'
-        f'<div class="columns"><span>Usuário</span><span>{group.heading}</span><span>Instagram</span></div>\n'
-        f'<ol class="page" role="list" aria-label="{group.description}"></ol>\n'
-    )
-    # Lotes limitam os temporários mesmo para nomes Unicode. O navegador só cria
-    # elementos de lista para a página pedida ou para a impressão.
-    batch_size = 1024
-    for start in range(0, len(group.people), batch_size):
-        users = group.people[start:start + batch_size]
-        rows = [report_row(user, group, tz) for user in users]
-        payload = json.dumps(rows, ensure_ascii=False, separators=(",", ":"))
-        out.write('<template class="profiles">' + html.escape(payload, quote=False) + '</template>\n')
-        out.write(f'<noscript><ol class="static-list" role="list" start="{start + 1}">\n')
-        out.writelines(static_row(row, demo) for row in rows)
-        out.write('</ol></noscript>\n')
-    out.write('</div></section>\n')
-
-
-def archive_info(source: Path) -> tuple[str, date | None]:
-    candidate = source
-    if source.is_dir():
-        for part in ("followers_and_following", "connections"):
-            if candidate.name.lower() == part:
-                candidate = candidate.parent
-    match = ARCHIVE_RX.match(candidate.name)
-    if not match:
-        return "", None
-    try:
-        stamp = date.fromisoformat(match.group(2).replace("_", "-"))
-    except ValueError:
-        stamp = None
-    return handle(match.group(1)), stamp
-
-
-def write_html(out: TextIO, report: Results, groups: list[Category], mutual: int | None,
-               user: str, day: date, date_label: str, tz: tzinfo | None, demo: bool = False) -> None:
-    followers, following, both = report.totals(mutual)
-    formatted = date_br(day)
-    # O conteúdo do script é fixo. Os perfis ficam fora dele e são escapados para HTML.
-    js = "\n" + JAVASCRIPT + "\n"
-    digest = base64.b64encode(hashlib.sha256(js.encode("utf-8")).digest()).decode("ascii")
-    fields = {
-        "VERSION": __version__,
-        "ACCOUNT": "@" + html.escape(user) if user else "Minha conta",
-        "DATE_SHORT": date_pt(day), "DATE_ISO": day.isoformat(), "DATE_BR": formatted,
-        "DATE_LABEL": date_label + " ",
-        "FOOTNOTE": "Os dados refletem a exportação e podem ter mudado.",
-        "WARNINGS": "".join(f"<p>{html.escape(msg)}</p>" for msg in report.warnings),
-        "FOLLOWERS": followers, "FOLLOWING": following, "BOTH": both,
-        "PROFILE_ACTION": (
-            '<span class="profile example">Exemplo</span>' if demo else
-            '<a class="profile" target="_blank" rel="noopener noreferrer">'
-            '<span class="full">Ver perfil</span><span class="short">Perfil</span>'
-            '<svg class="i" viewBox="0 0 24 24" aria-hidden="true"><use href="#external"/></svg></a>'
-        ),
-        "TABS": "\n".join(tab_html(i, g) for i, g in enumerate(groups)),
-        "CSS": STYLES.replace("{{FONT_NORMAL}}", FONT_NORMAL).replace("{{FONT_BOLD}}", FONT_BOLD),
-        "JS": JAVASCRIPT, "HASH": digest, "LICENSE": FONT_LICENSE.replace("--", "—"),
-    }
-    if demo:
-        fields.update(
-            FOOTNOTE="Demonstração com dados fictícios.",
-            LINK_NOTE="Os links de perfil estão desativados.",
-            WARNINGS='<p><strong>Demonstração</strong> · Os perfis são fictícios e os links estão desativados.</p>',
-        )
-    else:
-        fields["LINK_NOTE"] = "Os perfis abrem no Instagram em uma nova aba."
-    # Um único passe evita reinterpretar marcações que apareçam nos nomes.
-    # As linhas são gravadas aos poucos para não duplicar o relatório na memória.
-    offset = 0
-    for match in re.finditer(r"\{\{([A-Z_]+)\}\}", TEMPLATE):
-        out.write(TEMPLATE[offset:match.start()])
-        key = match.group(1)
-        if key == "SECTIONS":
-            for group in groups:
-                write_section(out, group, tz, demo)
-        else:
-            out.write(fields[key])
-        offset = match.end()
-    out.write(TEMPLATE[offset:])
-
-
-def create_file(default_path: Path, requested: Path | None) -> tuple[Path, TextIO]:
-    first = requested if requested else default_path
-    if first.suffix.lower() != ".html":
-        raise ReportError("A saída deve ser um arquivo com extensão .html.")
-    if not first.parent.is_dir():
-        raise ReportError("A pasta de destino não existe. Escolha uma pasta existente.")
-    for i in range(1, 10001):
-        target = first if i == 1 else first.with_name(f"{first.stem}-{i}.html")
-        try:
-            stream = open(target, "x", encoding="utf-8", newline="\n",
-                          opener=lambda path, flags: os.open(path, flags, 0o600))
-        except FileExistsError:
-            if requested:
-                raise ReportError("O arquivo de saída já existe. Use outro nome ou omita -o para numerar as cópias.") from None
-        else:
-            return target, stream
-    raise ReportError("Há muitos relatórios com o mesmo nome. Selecione outra saída com -o.")
+WEB = Path(__file__).with_name("web")
+MONTHS = ["jan", "fev", "mar", "abr", "mai", "jun", "jul", "ago", "set", "out", "nov", "dez"]
+EXPORT_NAME_RX = re.compile(
+    r"instagram[-_]([a-zA-Z0-9_.]{1,30})[-_]([0-9]{4}[-_][0-9]{2}[-_][0-9]{2})(?=$|[. _-])", re.I | re.ASCII)
+# Cada lote vira texto de uma vez. Grande demais, ocupa memória; pequeno demais, repete marcação.
+BATCH = 1024
 
 
 class SavedReport(NamedTuple):
@@ -240,57 +34,203 @@ class SavedReport(NamedTuple):
     account: str
     day: date
     date_label: str
-    relocated: bool = False
+    relocated: bool
 
 
-def writable_target(directory: Path, filename: str, output: Path | None,
-                    alternatives: tuple[Path, ...] = ()) -> tuple[Path, TextIO, bool]:
-    """Sem -o, tenta pastas alternativas quando a pasta de origem recusa a gravação."""
+class ReportRow(NamedTuple):
+    """Uma linha de <template class="profiles">, lida por report.js nesta mesma ordem."""
+
+    user: str
+    name: str
+    stamp: int
+    iso: str
+    label: str
+
+
+def asset(name: str) -> str:
+    return (WEB / name).read_text(encoding="utf-8")
+
+
+def font(weight: int) -> str:
+    return base64.b64encode((WEB / f"inter-{weight}.woff2").read_bytes()).decode("ascii")
+
+
+def csp_hash(code: str) -> str:
+    return "sha256-" + base64.b64encode(hashlib.sha256(code.encode("utf-8")).digest()).decode("ascii")
+
+
+def date_short(day: date) -> str:
+    return f"{day.day} {MONTHS[day.month - 1]} {day.year:04d}"
+
+
+@lru_cache(maxsize=512)
+def _day_texts(day: date) -> tuple[str, str]:
+    return day.isoformat(), date_short(day)
+
+
+def report_row(user: str, group: Category, tz: tzinfo | None) -> ReportRow:
+    profile = group.source[user]
+    name = profile.name if group.key in ("amigos", "pendentes") else ""
+    if group.key == "amigos" or not profile.stamp:
+        return ReportRow(user, name, 0, "", "")
     try:
-        path, stream = create_file(directory / filename, output)
-        return path, stream, False
-    except OSError as exc:
-        if output is not None or not (isinstance(exc, PermissionError) or exc.errno == errno.EROFS):
-            raise
-        failure = exc
-    for folder in alternatives:
-        try:
-            if folder.resolve() == directory.resolve():
-                continue
-            path, stream = create_file(folder / filename, None)
-            return path, stream, True
-        except (OSError, ReportError):
-            continue
-    raise failure
+        moment = datetime.fromtimestamp(profile.stamp, tz)
+        iso, label = _day_texts(moment.date())
+        if group.key == "pendentes":
+            iso = (moment if tz else moment.astimezone()).isoformat(timespec="seconds")
+    except (ValueError, OSError, OverflowError):
+        return ReportRow(user, name, 0, "", "")  # Cada sistema aceita uma faixa de datas.
+    return ReportRow(user, name, profile.stamp, iso, label)
 
 
-def save_report(source: Path, report: Results, output: Path | None, account: str,
-                export_date: date | None, tz: tzinfo | None, demo: bool = False,
-                alternatives: tuple[Path, ...] = ()) -> SavedReport:
-    """Gera o HTML somente depois da leitura. Nunca substitui uma saída anterior."""
-    output = output.expanduser().absolute() if output else None
-    groups, mutual = categories(report)
-    original_user, original_day = archive_info(source) if not demo else ("", None)
-    if account and not handle(account):
-        raise ReportError("Identificador de conta inválido.")
-    account = handle(account) or original_user
-    known_day = export_date or original_day
-    day = known_day or datetime.now(tz).date()
-    date_label = "Exportação de" if known_day else "Gerado em"
+def static_row(row: ReportRow, demo: bool) -> str:
+    """Linha para quando não há JavaScript, como na prévia de arquivos do celular."""
+    name = f" <bdi>{html.escape(row.name)}</bdi>" if row.name else ""
+    hour = " · " + row.iso[11:16] if len(row.iso) > 10 else ""
+    when = f' <time datetime="{row.iso}">{row.label}{hour}</time>' if row.iso else ""
+    user = f"@{row.user}" if demo else (
+        f'<a href="https://www.instagram.com/{row.user}/" target="_blank" rel="noopener noreferrer">@{row.user}</a>')
+    return f'<li data-u="{row.user}">{user}{name}{when}</li>\n'
+
+
+def tab_html(group: Category) -> str:
+    return (f'<a class="tab" id="show-{group.key}" href="#{group.key}" aria-controls="{group.key}">'
+            f'<span class="tab-name">{group.title}</span><span class="tab-count">{group.count}</span></a>\n')
+
+
+def section_html(group: Category, tz: tzinfo | None, demo: bool) -> Iterator[str]:
+    zone = ""
+    if group.key == "pendentes" and group.people:
+        zone = f" · {html.escape('horário deste computador' if tz is None else str(tz).replace('-', '−'))}"
+    state = "" if group.people else ' data-unavailable="true"' if group.people is None else ' data-empty="true"'
+    yield (f'<section class="listing" id="{group.key}" aria-labelledby="show-{group.key}"{state}>\n'
+           f'<h2><span class="print-name">{group.title} ({group.count}) · </span>{group.description}{zone}</h2>\n')
+    if not group.people:
+        yield f'<p class="nobody">{html.escape(group.empty_text)}</p>\n</section>\n'
+        return
+    yield ('<div class="table">\n'
+           f'<div class="columns" aria-hidden="true"><span>Perfil</span><span>{group.column}</span></div>\n'
+           f'<ol class="page" role="list" aria-label="{group.title}"></ol>\n')
+    for start in range(0, len(group.people), BATCH):
+        rows = [report_row(user, group, tz) for user in group.people[start:start + BATCH]]
+        data = json.dumps(rows, ensure_ascii=False, separators=(",", ":"))
+        yield f'<template class="profiles">{html.escape(data, quote=False)}</template>\n'
+        yield f'<noscript><ol role="list" start="{start + 1}">\n'
+        yield "".join(static_row(row, demo) for row in rows)
+        yield "</ol></noscript>\n"
+    yield "</div>\n</section>\n"
+
+
+def guide_html() -> str:
+    steps = "".join(f"<li><h3>{step.title}</h3><p>{step.text}</p></li>\n" for step in STEPS)
+    return (f'<p class="guide-link"><a href="{EXPORT_URL}" target="_blank" rel="noopener noreferrer">'
+            f'{EXPORT_URL.removeprefix("https://")}</a></p>\n<ol role="list">\n{steps}</ol>')
+
+
+def write_html(out: TextIO, results: Results, saved: SavedReport, tz: tzinfo | None, demo: bool) -> None:
+    followers, following, mutual = results.totals(saved.mutual)
+    account = "@" + saved.account if saved.account else ""
+    css = asset("report.css").replace("{{FONT_400}}", font(400)).replace("{{FONT_600}}", font(600))
+    js = asset("report.js")
+    warnings = results.warnings
     if demo:
-        date_label = "Demonstração de"
-    directory = source if source.is_dir() else source.parent
-    filename = "FollowLens-Demo.html" if demo else f'FollowLens-{account or "conexoes"}-{day.isoformat()}.html'
-    path, stream, relocated = writable_target(directory, filename, output, alternatives)
-    identity = os.fstat(stream.fileno())
+        warnings = ["Este é um exemplo. Os perfis são fictícios e não abrem no Instagram."]
+    fields = {
+        "VERSION": __version__,
+        "TITLE": " · ".join(filter(None, ("FollowLens", account, date_br(saved.day)))),
+        "HEADING": account or "Suas conexões",
+        "DATE_LABEL": saved.date_label, "DATE_ISO": saved.day.isoformat(), "DATE": date_short(saved.day),
+        "FOLLOWERS": followers, "FOLLOWING": following, "MUTUAL": mutual,
+        "WARNINGS": "".join(f"<p>{html.escape(text)}</p>" for text in warnings),
+        "TABS": "".join(map(tab_html, saved.groups)),
+        "GUIDE": guide_html(),
+        "LINKS": "off" if demo else "on",
+        "CSS": css, "CSS_HASH": csp_hash(css), "JS": js, "JS_HASH": csp_hash(js),
+        "FONT_LICENSE": asset("OFL.txt").replace("--", "—"),
+    }
+    # Em uma passada só, um nome como "{{JS}}" não vira marcação. As listas vão aos poucos para o disco.
+    for index, piece in enumerate(re.split(r"\{\{([A-Z_0-9]+)\}\}", asset("report.html"))):
+        if index % 2 == 0:
+            out.write(piece)
+        elif piece == "SECTIONS":
+            for group in saved.groups:
+                out.writelines(section_html(group, tz, demo))
+        else:
+            out.write(fields[piece])
+
+
+def export_info(source: Path) -> tuple[str, date | None]:
+    """Conta e data que o Instagram põe no nome do ZIP, como instagram-perfil-2026-05-16-AbC.zip."""
+    if source.is_dir():
+        for part in ("followers_and_following", "connections"):
+            if source.name.lower() == part:
+                source = source.parent
+    match = EXPORT_NAME_RX.match(source.name)
+    if not match:
+        return "", None
+    try:
+        day = date.fromisoformat(match[2].replace("_", "-"))
+    except ValueError:
+        day = None
+    return handle(match[1]), day
+
+
+def create_file(path: Path, numbered: bool) -> tuple[Path, TextIO]:
+    """Cria um arquivo que só o dono lê, sem nunca substituir outro."""
+    for copy in range(1, 10_001):
+        target = path if copy == 1 else path.with_name(f"{path.stem}-{copy}.html")
+        try:
+            return target, open(target, "x", encoding="utf-8", newline="\n",
+                                opener=lambda name, flags: os.open(name, flags, 0o600))
+        except FileExistsError:
+            if not numbered:
+                raise ReportError("Já existe um arquivo com esse nome.",
+                                  "Escolha outro nome ou tire o -o para o FollowLens numerar as cópias.") from None
+    raise ReportError("Há cópias demais deste relatório na pasta.", "Apague as antigas ou escolha outro nome com -o.")
+
+
+def open_target(folder: Path, filename: str, alternatives: tuple[Path, ...]) -> tuple[Path, TextIO, bool]:
+    """Se a pasta não aceita gravação, tenta as alternativas."""
+    try:
+        return *create_file(folder / filename, numbered=True), False
+    except OSError as exc:
+        if not isinstance(exc, PermissionError) and exc.errno != errno.EROFS:
+            raise
+        for other in alternatives:
+            try:
+                return *create_file(other / filename, numbered=True), True
+            except OSError:
+                continue
+        raise
+
+
+def save_report(source: Path, results: Results, output: Path | None, account: str, export_day: date | None,
+                tz: tzinfo | None, demo: bool = False, alternatives: tuple[Path, ...] = ()) -> SavedReport:
+    """Grava o HTML depois que toda a leitura deu certo. Se a gravação falha, não deixa um arquivo pela metade."""
+    groups, mutual = categories(results)
+    found_account, found_day = ("", None) if demo else export_info(source)
+    account = account or found_account
+    known_day = export_day or found_day
+    day = known_day or datetime.now(tz).date()
+    date_label = "Exemplo de" if demo else "Exportação de" if known_day else "Gerado em"
+
+    relocated = False
+    if output:
+        output = output.expanduser().absolute()
+        if output.suffix.lower() != ".html":
+            raise ReportError("O relatório precisa terminar em .html.", "Exemplo: -o \"minhas conexões.html\"")
+        if not output.parent.is_dir():
+            raise ReportError("A pasta de destino não existe.", "Crie a pasta antes ou escolha outra.")
+        path, stream = create_file(output, numbered=False)
+    else:
+        filename = "FollowLens-Exemplo.html" if demo else f"FollowLens-{account or 'conexoes'}-{day.isoformat()}.html"
+        path, stream, relocated = open_target(source if source.is_dir() else source.parent, filename, alternatives)
+    saved = SavedReport(path, groups, mutual, account, day, date_label, relocated)
     try:
         with stream:
-            write_html(stream, report, groups, mutual, account, day, date_label, tz, demo)
+            write_html(stream, results, saved, tz, demo)
     except BaseException:
-        try:
-            if os.path.samestat(identity, path.lstat()):
-                path.unlink()
-        except OSError:
-            pass
+        with suppress(OSError):
+            path.unlink()
         raise
-    return SavedReport(path, groups, mutual, account, day, date_label, relocated)
+    return saved

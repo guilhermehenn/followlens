@@ -1,0 +1,51 @@
+FollowLens 1.2.0 · quem segue você e quem você segue
+====================================================
+
+Lê o arquivo que o Instagram envia com os seus dados e mostra, em uma página no
+navegador: quem segue você e você não segue, quem você segue e não segue você,
+Melhores Amigos e pedidos pendentes. Não pede senha e não envia nada.
+
+ANTES DE TUDO
+  Extraia este ZIP inteiro: botão direito nele > Extrair Tudo > Extrair.
+  Instale o Python 3.10 ou mais recente: https://www.python.org/downloads/
+
+1. PEÇA OS SEUS DADOS AO INSTAGRAM
+  Entre em https://accountscenter.instagram.com/info_and_permissions/dyi/
+  No celular: sua foto de perfil > menu de três linhas > “Central de Contas”
+  (ou “Conta da Meta”) > “Suas informações e permissões” >
+  “Exportar suas informações”.
+
+    a) “Criar exportação” > o seu perfil > “Exportar para dispositivo”
+    b) “Personalizar informações”: só “Seguidores e seguindo”
+    c) “Intervalo de datas”: “Desde o início”    (o padrão não serve)
+    d) “Formato”: “JSON”                         (o padrão não serve)
+    e) “Notificar”: confira o seu e-mail
+    f) “Iniciar exportação”
+
+  O e-mail costuma chegar em minutos, mas pode levar até 30 dias. Abra o link e
+  clique em “Baixar”, em “Downloads disponíveis”. Você tem 4 dias para baixar.
+  Não precisa extrair o ZIP do Instagram.
+
+2. ABRA O FOLLOWLENS
+  Windows   dois cliques em FollowLens.bat, ou arraste o ZIP para cima dele. Se o
+            Windows avisar: Mais informações > Executar assim mesmo
+  macOS     dois cliques em FollowLens.command. Se o macOS bloquear: Ajustes do
+            Sistema > Privacidade e Segurança > Abrir Mesmo Assim. Se não abrir, no
+            Terminal, nesta pasta: sh FollowLens.command
+  Linux     no terminal, nesta pasta: sh FollowLens.sh
+
+  Aperte Enter, escolha o ZIP do Instagram e aperte Enter de novo para ver o
+  relatório. Ele fica salvo ao lado do ZIP.
+
+CUIDADO COM OS SEUS DADOS
+  O ZIP do Instagram e o relatório têm as suas listas completas. Não publique e
+  não envie para ninguém.
+
+MAIS
+  Passo a passo da exportação:
+  https://github.com/guilhermehenn/followlens/blob/main/docs/como-exportar.md
+  Todas as opções e solução de problemas:
+  https://github.com/guilhermehenn/followlens/blob/main/docs/como-usar.md
+
+Licença MIT. A fonte Inter usa a licença OFL 1.1, em src/followlens/web.
+Projeto independente, sem vínculo com a Meta ou com o Instagram.

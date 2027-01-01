@@ -1,0 +1,3 @@
+# Só para os testes de estilo e de navegador. O programa não precisa de nada disto.
+playwright==1.66.1
+ruff==0.17.8

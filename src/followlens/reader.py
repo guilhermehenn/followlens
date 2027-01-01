@@ -1,7 +1,9 @@
-"""Leitura seletiva das listas de conexões do Instagram, de um ZIP ou de uma pasta."""
+"""Leitura das listas de conexões do Instagram, direto do ZIP ou de uma pasta extraída.
 
-from __future__ import annotations
+Só os arquivos das listas são abertos. Nada é extraído para o disco.
+"""
 
+import errno
 import json
 import os
 import re
@@ -24,25 +26,45 @@ MAX_RECORDS = 200_000
 MAX_FILES = 250_000
 MAX_PARTS = 2_000
 MAX_DEPTH = 8
+
+OFFICIAL_FOLDER = "followers_and_following"
 FILE_RX = re.compile(r"(" + "|".join(map(re.escape, KINDS)) + r")(?:_([0-9]+))?\.(json|html?)", re.I | re.ASCII)
-HINT = ("Escolha a exportação do Instagram em JSON com Seguidores e seguindo. "
-        "Para comparar todas as contas, inclua todo o período.")
+
+_JUNCTION = 0xA0000003  # IO_REPARSE_TAG_MOUNT_POINT
+
+NEW_EXPORT = ("Peça uma nova exportação com “Seguidores e seguindo”, “Desde o início” e “JSON”. "
+              "O passo a passo está na opção 3 do menu.")
+WRONG_FILE = ("Confira se é o ZIP do Instagram: o nome começa com “instagram-”. Se for ele mesmo, peça uma nova "
+              "exportação com “Seguidores e seguindo”, como mostra a opção 3 do menu.")
+ORIGINAL_ZIP = "Use o ZIP original, do jeito que o Instagram enviou."
+EXTRACTED_FOLDER = f"Extraia o ZIP e escolha a pasta {OFFICIAL_FOLDER}."
+ONE_YEAR = 366 * 86_400
 
 
 class Part(NamedTuple):
     kind: str
     number: int
-    obj: Path | zipfile.ZipInfo
+    source: Path | zipfile.ZipInfo
+
+
+class Selection(NamedTuple):
+    """Listas de uma única pasta. ignored conta as listas achadas em outras pastas."""
+
+    parts: dict[str, list[Part]]
+    folder: str
+    ignored: int
 
 
 def is_link(info: os.stat_result) -> bool:
-    # No Windows isso inclui junções de diretório.
-    return (stat.S_ISLNK(info.st_mode) or
-            bool(getattr(info, "st_file_attributes", 0) & getattr(stat, "FILE_ATTRIBUTE_REPARSE_POINT", 1024)))
+    """Link simbólico ou, no Windows, junção de pasta.
+
+    Só a marca da junção vale: os arquivos do OneDrive também são "pontos de nova análise", sem serem links.
+    """
+    return stat.S_ISLNK(info.st_mode) or getattr(info, "st_reparse_tag", 0) == _JUNCTION
 
 
 def disk_entries(root: Path, depth: int = MAX_DEPTH) -> Iterator[tuple[str, Path]]:
-    """Limita a profundidade e ignora pastas ocultas, junções e links."""
+    """Listas dentro de uma pasta, sem seguir links nem entrar em pastas ocultas."""
     root = root.resolve()
     pending = [(root, 0)]
     visited = 0
@@ -51,119 +73,104 @@ def disk_entries(root: Path, depth: int = MAX_DEPTH) -> Iterator[tuple[str, Path
         try:
             listing = os.scandir(folder)
         except PermissionError:
-            # Uma subpasta protegida não deve impedir a leitura das listas acessíveis.
             if folder == root:
                 raise
             continue
-        with listing as entries:
-            for item in entries:
+        with listing:
+            for item in listing:
                 visited += 1
                 if visited > MAX_FILES:
-                    raise ReportError("A pasta é muito grande. Selecione somente a pasta followers_and_following.")
-                if item.name.startswith(".") or item.name.casefold() == "__macosx":
-                    continue
-                if item.is_symlink():
+                    raise ReportError("A pasta tem arquivos demais.", f"Escolha só a pasta {OFFICIAL_FOLDER}.")
+                if item.name.startswith(".") or item.name.casefold() == "__macosx" or item.is_symlink():
                     continue
                 if item.is_dir(follow_symlinks=False):
                     if level < depth and not is_link(item.stat(follow_symlinks=False)):
                         pending.append((Path(item.path), level + 1))
                 elif FILE_RX.fullmatch(item.name):
                     info = item.stat(follow_symlinks=False)
-                    if not is_link(info) and stat.S_ISREG(info.st_mode):
-                        p = Path(item.path)
-                        if p.resolve().is_relative_to(root):
-                            yield p.relative_to(root).as_posix(), p
+                    path = Path(item.path)
+                    if stat.S_ISREG(info.st_mode) and not is_link(info) and path.resolve().is_relative_to(root):
+                        yield path.relative_to(root).as_posix(), path
 
 
 def zip_entries(archive: zipfile.ZipFile) -> Iterator[tuple[str, zipfile.ZipInfo]]:
     if len(archive.infolist()) > MAX_FILES:
-        raise ReportError("Há muitas entradas no ZIP. Selecione a pasta extraída followers_and_following.")
+        raise ReportError("O ZIP tem arquivos demais.", EXTRACTED_FOLDER)
     for info in archive.infolist():
         name = info.filename
         if info.is_dir() or not FILE_RX.fullmatch(name.rsplit("/", 1)[-1]):
             continue
-        parts = PurePosixPath(name).parts
-        if any(p.casefold() == "__macosx" for p in parts):
+        folders = PurePosixPath(name).parts
+        if any(folder.casefold() == "__macosx" for folder in folders):
             continue
-        if (name.startswith("/") or "\\" in name or ":" in name or ".." in parts
+        if (name.startswith("/") or "\\" in name or ":" in name or ".." in folders
                 or info.orig_filename != name or stat.S_ISLNK(info.external_attr >> 16)):
-            raise ReportError("O ZIP contém uma lista com caminho ou tipo inválido. Use o ZIP original do Instagram.")
-        if not any(p.startswith(".") for p in parts):
+            raise ReportError("O ZIP tem uma lista com caminho inválido.", ORIGINAL_ZIP)
+        if not any(folder.startswith(".") for folder in folders):
             yield name, info
 
 
-def select_parts(entries: Iterable[tuple[str, Path | zipfile.ZipInfo]]) -> tuple[dict[str, list[Part]], int, str]:
-    """Uma execução corresponde a uma única conta e a uma única exportação.
-
-    Devolve as partes de uma única pasta, quantos arquivos de outras pastas ficaram de fora
-    e o caminho da pasta usada, relativo à seleção.
-    """
+def select_parts(entries: Iterable[tuple[str, Path | zipfile.ZipInfo]]) -> Selection:
+    """Fica com uma pasta só, para nunca misturar duas contas ou duas exportações."""
     folders: dict[PurePosixPath, list[Part]] = {}
     found_html = False
     count = 0
-    for name, obj in entries:
+    for name, source in entries:
         path = PurePosixPath(name)
-        match = FILE_RX.fullmatch(path.name)
-        if not match:
-            continue
-        kind, number, extension = match.groups()
+        kind, number, extension = FILE_RX.fullmatch(path.name).groups()
         if extension.lower() != "json":
             found_html = True
             continue
         count += 1
-        if count > MAX_PARTS or (number and len(number) > 6):
-            raise ReportError("Há partes em excesso ou numeração inválida nas listas de conexões.")
-        index = 1 if number is None else int(number)
-        folders.setdefault(path.parent, []).append(Part(kind.lower(), index, obj))
+        if count > MAX_PARTS or len(number or "") > 6:
+            raise ReportError("As listas têm partes em excesso ou com numeração inválida.", ORIGINAL_ZIP)
+        folders.setdefault(path.parent, []).append(Part(kind.lower(), int(number or 1), source))
     if not folders:
-        msg = ("As listas deste arquivo estão em HTML. " if found_html
-               else "Nenhuma lista de conexões foi encontrada. ")
-        raise ReportError(msg + HINT)
-    if len(folders) > 1:
-        # Outras áreas da exportação podem repetir nomes de arquivo. A pasta oficial
-        # das conexões tem prioridade. Sem ela, a escolha fica com o usuário.
-        official = [f for f in folders if f.name.casefold() == "followers_and_following"]
-        if len(official) != 1:
-            raise ReportError(
-                "Há listas em mais de uma pasta. Selecione uma única pasta "
-                "followers_and_following para não misturar contas."
-            )
-    chosen = official[0] if len(folders) > 1 else next(iter(folders))
-    ignored = count - len(folders[chosen])
+        if found_html:
+            raise ReportError("Esta exportação veio em HTML, e o FollowLens lê só JSON.", NEW_EXPORT)
+        raise ReportError("Nenhuma lista de seguidores foi encontrada.", WRONG_FILE)
+
+    candidates = list(folders)
+    if len(candidates) > 1:
+        candidates = [folder for folder in folders if folder.name.casefold() == OFFICIAL_FOLDER]
+        if len(candidates) != 1:
+            raise ReportError("Há listas em mais de uma pasta, talvez de contas diferentes.",
+                              f"Escolha só a pasta {OFFICIAL_FOLDER} da conta que você quer ver.")
+    chosen = candidates[0]
+
     parts: dict[str, list[Part]] = {kind: [] for kind in KINDS}
-    for part in folders[chosen]:
+    for part in sorted(folders[chosen], key=lambda part: part.number):
         parts[part.kind].append(part)
     for kind, items in parts.items():
-        items.sort(key=lambda p: p.number)
-        if len({p.number for p in items}) < len(items):
-            raise ReportError(f"Há partes repetidas em {KINDS[kind]}. Use uma única exportação original.")
-    return parts, ignored, chosen.as_posix()
+        if len({part.number for part in items}) < len(items):
+            raise ReportError(f"Há partes repetidas na lista {KINDS[kind]}.", ORIGINAL_ZIP)
+    return Selection(parts, chosen.as_posix(), count - len(folders[chosen]))
 
 
 @contextmanager
 def open_list(part: Part, archive: zipfile.ZipFile | None) -> Iterator[BinaryIO]:
-    obj = part.obj
-    if isinstance(obj, zipfile.ZipInfo):
-        if obj.flag_bits & 1:
-            raise ReportError("O ZIP contém uma lista protegida por senha. Selecione a pasta já descompactada.")
-        if obj.compress_type not in (zipfile.ZIP_STORED, zipfile.ZIP_DEFLATED):
-            raise ReportError("O método de compactação não é compatível. Selecione a pasta já descompactada.")
-        if obj.file_size > MAX_FILE:
-            raise ReportError(f"Uma parte de {KINDS[part.kind]} excede {MAX_FILE // MIB} MiB.")
-        if archive is None:
-            raise ReportError("Arquivo ZIP indisponível.")
-        with archive.open(obj) as stream:
+    source = part.source
+    too_big = ReportError(f"Uma parte da lista {KINDS[part.kind]} passa de {MAX_FILE // MIB} MiB.", ORIGINAL_ZIP)
+    if isinstance(source, zipfile.ZipInfo):
+        if source.flag_bits & 1:
+            raise ReportError("O ZIP está protegido por senha.", EXTRACTED_FOLDER)
+        if source.compress_type not in (zipfile.ZIP_STORED, zipfile.ZIP_DEFLATED):
+            raise ReportError("O ZIP usa uma compactação incomum.", EXTRACTED_FOLDER)
+        if source.file_size > MAX_FILE:
+            raise too_big
+        with archive.open(source) as stream:
             yield stream
-    else:
-        flags = os.O_RDONLY | getattr(os, "O_BINARY", 0) | getattr(os, "O_NOFOLLOW", 0)
-        flags |= getattr(os, "O_NONBLOCK", 0)
-        with os.fdopen(os.open(obj, flags), "rb") as stream:
-            info = os.fstat(stream.fileno())
-            if info.st_size > MAX_FILE:
-                raise ReportError(f"Uma parte de {KINDS[part.kind]} excede {MAX_FILE // MIB} MiB.")
-            if not stat.S_ISREG(info.st_mode) or is_link(info):
-                raise ReportError("A pasta contém uma lista que não é um arquivo regular.")
-            yield stream
+        return
+    flags = os.O_RDONLY
+    for name in ("O_BINARY", "O_NOFOLLOW", "O_NONBLOCK"):
+        flags |= getattr(os, name, 0)
+    with os.fdopen(os.open(source, flags), "rb") as stream:
+        info = os.fstat(stream.fileno())
+        if info.st_size > MAX_FILE:
+            raise too_big
+        if not stat.S_ISREG(info.st_mode) or is_link(info):
+            raise ReportError("A pasta tem uma lista que não é um arquivo comum.", ORIGINAL_ZIP)
+        yield stream
 
 
 _JSON_SPACE = re.compile(r"[ \n\t\r]*")
@@ -171,24 +178,23 @@ _ARRAY_COMMA = re.compile(r"[ \n\t\r]*,[ \n\t\r]*")
 _ARRAY_START = re.compile(r'(?:\{[ \n\t\r]*"([a-z_]+)"[ \n\t\r]*:[ \n\t\r]*)?\[')
 
 
-def reject_constant(_: str) -> None:
-    # O decodificador do Python aceita NaN e Infinity por padrão.
-    raise ValueError("Número JSON inválido")
+def _reject_constant(_: str) -> None:
+    raise ValueError("NaN e Infinity não existem no JSON")
 
 
-def unique_fields(pairs: list[tuple[str, object]]) -> dict[str, object]:
-    """Impeça que uma segunda chave substitua uma lista ou um identificador."""
+def _unique_fields(pairs: list[tuple[str, object]]) -> dict[str, object]:
+    """Uma chave repetida esconderia dados: o Python ficaria só com a última."""
     values = dict(pairs)
     if len(values) != len(pairs):
         raise ValueError("Chave JSON repetida")
     return values
 
 
-_DECODER = json.JSONDecoder(parse_constant=reject_constant, object_pairs_hook=unique_fields)
+_DECODER = json.JSONDecoder(parse_constant=_reject_constant, object_pairs_hook=_unique_fields)
 
 
 def document_rows(text: str, kind: str) -> Iterator[object]:
-    """Decodifica cada item das listas usuais, sem manter a árvore JSON inteira."""
+    """Decodifica um registro por vez, sem montar na memória a lista inteira."""
     wrappers = ("relationships_" + kind, kind)
     if kind == PENDING:
         wrappers += ("relationships_follow_requests_sent", "relationships_follow_requests_pending")
@@ -211,7 +217,6 @@ def document_rows(text: str, kind: str) -> Iterator[object]:
         end = _JSON_SPACE.match(text, pos + 1).end()
         if match[1]:
             if text.startswith(",", end):
-                # Mantém a validação de metadados posteriores sem decodificar a lista de novo.
                 extra = _DECODER.decode("{" + text[end + 1:])
                 if not extra or any(key in extra for key in wrappers):
                     raise ValueError("Listas repetidas")
@@ -223,7 +228,7 @@ def document_rows(text: str, kind: str) -> Iterator[object]:
             raise ValueError("Conteúdo depois da lista")
         return
 
-    # Perfil isolado ou objeto com metadados antes da lista.
+    # Formatos menos comuns: um perfil solto ou metadados antes da lista.
     document = _DECODER.decode(text)
     if isinstance(document, dict):
         keys = [key for key in wrappers if key in document]
@@ -233,23 +238,24 @@ def document_rows(text: str, kind: str) -> Iterator[object]:
             document = document[keys[0]]
     if isinstance(document, list):
         yield from document
-    elif isinstance(document, dict) and any(
-        key in document for key in ("label_values", "string_list_data", "username")
-    ):
+    elif isinstance(document, dict) and not document.keys().isdisjoint(
+            ("label_values", "string_list_data", "username")):
         yield document
     else:
-        raise ReportError(f"Estrutura JSON desconhecida em {KINDS[kind]}. {HINT}")
+        raise ReportError(f"A lista {KINDS[kind]} está em um formato que o FollowLens não conhece.", NEW_EXPORT)
 
 
 @dataclass(slots=True)
 class ReadBudget:
+    """Limites somados de todas as listas: um ZIP malicioso não esgota a memória."""
+
     remaining: int = MAX_TOTAL
     records: int = 0
 
     def consume_record(self) -> None:
         self.records += 1
         if self.records > MAX_RECORDS:
-            raise ReportError(f"A exportação excede o limite de {br(MAX_RECORDS)} registros.")
+            raise ReportError(f"A exportação passa do limite de {br(MAX_RECORDS)} registros.")
 
 
 def load_part(part: Part, archive: zipfile.ZipFile | None, budget: ReadBudget) -> Iterator[object]:
@@ -257,19 +263,19 @@ def load_part(part: Part, archive: zipfile.ZipFile | None, budget: ReadBudget) -
     with open_list(part, archive) as stream:
         raw = stream.read(allowed + 1)
     if len(raw) > allowed:
-        raise ReportError(
-            f"Limite de leitura excedido. Máximo de {MAX_FILE // MIB} MiB por arquivo "
-            f"e {MAX_TOTAL // MIB} MiB no total."
-        )
+        raise ReportError(f"As listas passam do limite de {MAX_FILE // MIB} MiB por arquivo "
+                          f"ou de {MAX_TOTAL // MIB} MiB no total.")
     budget.remaining -= len(raw)
     try:
         text = raw.decode("utf-8-sig")
         del raw
+        # Poucos MiB de "[{}],[{}]…" viram alguns GiB de objetos. Um perfil de verdade usa até uns 10.
+        if text.count("{") + text.count("[") > 10 * MAX_RECORDS:
+            raise ReportError(f"A lista {KINDS[part.kind]} passa do limite de {br(MAX_RECORDS)} registros.")
         yield from document_rows(text, part.kind)
     except (ValueError, RecursionError):
-        raise ReportError(
-            f"JSON inválido em {KINDS[part.kind]}, parte {part.number}. Confira se o download terminou."
-        ) from None
+        raise ReportError(f"JSON inválido na lista {KINDS[part.kind]}, parte {part.number}.",
+                          "Confira se o download terminou e baixe o ZIP de novo.") from None
 
 
 def read_kind(items: list[Part], archive: zipfile.ZipFile | None, budget: ReadBudget) -> tuple[Accounts, int, int]:
@@ -291,8 +297,15 @@ def read_kind(items: list[Part], archive: zipfile.ZipFile | None, budget: ReadBu
     return people, skipped, duplicates
 
 
-def read_lists(selection: tuple[dict[str, list[Part]], int, str], archive: zipfile.ZipFile | None) -> Results:
-    parts, ignored, chosen = selection
+def looks_like_last_year(lists: dict[str, Accounts | None]) -> bool:
+    """O Instagram exporta só o último ano se o período não for trocado, e a comparação sai errada."""
+    stamps = [profile.stamp for kind in ("followers", "following")
+              for profile in (lists[kind] or {}).values() if profile.stamp]
+    return len(stamps) >= 10 and max(stamps) - min(stamps) <= ONE_YEAR
+
+
+def read_lists(selection: Selection, archive: zipfile.ZipFile | None) -> Results:
+    parts, folder, ignored = selection
     result = Results(dict.fromkeys(KINDS))
     missing = result.unavailable
     absent = []
@@ -300,58 +313,65 @@ def read_lists(selection: tuple[dict[str, list[Part]], int, str], archive: zipfi
     for kind, label in KINDS.items():
         items = parts[kind]
         if not items:
+            missing[kind] = f"A exportação não trouxe a lista {label}. Ela pode estar vazia no Instagram."
             absent.append(label)
-            missing[kind] = f"A lista de {label} não foi incluída na exportação."
             continue
-        if any(item.number != i for i, item in enumerate(items, 1)):
-            missing[kind] = f"A lista {label} está incompleta. Confira a numeração dos arquivos."
+        if [part.number for part in items] != list(range(1, len(items) + 1)):
+            missing[kind] = f"A lista {label} está incompleta: falta uma das partes numeradas."
             continue
 
         people, skipped, duplicates = read_kind(items, archive, budget)
         if skipped and not people:
-            missing[kind] = f"Nenhum identificador de perfil válido foi encontrado em {label}."
+            missing[kind] = f"A lista {label} não tem nenhum @ válido."
             continue
         if skipped:
             result.partial.add(kind)
             detail = "1 registro sem @ válido" if skipped == 1 else f"{br(skipped)} registros sem @ válido"
             result.warnings.append(
-                f"* Resultado parcial. A lista de {label} contém {detail}. "
-                "Os totais e as listas marcados usam apenas os perfis identificados."
-            )
+                f"* Resultado parcial: a lista {label} tem {detail}. Números com asterisco contam só os perfis lidos.")
         if duplicates:
             detail = "1 registro repetido" if duplicates == 1 else f"{br(duplicates)} registros repetidos"
-            result.warnings.append(f"A lista de {label} tinha {detail}. Cada @ foi contado uma vez.")
+            result.warnings.append(f"A lista {label} tinha {detail}. Cada @ foi contado uma vez.")
         result.lists[kind] = people
 
-    comparison_errors = [missing[k] for k in ("followers", "following") if k in missing]
-    if comparison_errors and "close_friends" in missing and PENDING in missing:
-        raise ReportError(" ".join(missing.values()) + " " + HINT)
+    no_comparison = "followers" in missing or "following" in missing
+    if no_comparison and "close_friends" in missing and PENDING in missing:
+        raise ReportError("A exportação não tem dados suficientes para nenhuma das listas.", NEW_EXPORT)
     if absent:
-        labels = ", ".join(absent[:-1]) + " e " + absent[-1] if len(absent) > 1 else absent[0]
-        result.warnings.append(f"A exportação não inclui {labels}.")
-    result.warnings.extend(message for kind, message in missing.items() if parts[kind])
-    if comparison_errors:
-        result.warnings.append("Para comparar, inclua Seguidores e Seguindo de todo o período.")
+        result.warnings.append("A exportação não trouxe " + " nem ".join(absent) + ".")
+    result.warnings.extend(text for kind, text in missing.items() if parts[kind])
+    if no_comparison:
+        result.warnings.append("Para comparar, exporte “Seguidores e seguindo” com o período “Desde o início”.")
+    elif looks_like_last_year(result.lists):
+        result.warnings.append(
+            "Todas as datas cabem em um ano. Se a sua conta é mais antiga, a exportação veio só com o último ano "
+            "e a comparação está errada: exporte de novo com o período “Desde o início”.")
     if ignored:
-        files = ("1 arquivo de lista em outra pasta foi ignorado" if ignored == 1
-                 else f"{br(ignored)} arquivos de lista em outras pastas foram ignorados")
-        result.warnings.append(f"A análise usou só a pasta {chosen}. {files}.")
+        files = "1 lista de outra pasta ficou" if ignored == 1 else f"{br(ignored)} listas de outras pastas ficaram"
+        result.warnings.append(f"A análise usou só a pasta {folder}. {files} de fora.")
     return result
 
 
 def analyze(source: Path, depth: int = MAX_DEPTH) -> Results:
-    """Abre apenas o conteúdo das listas necessárias, sem extrair os outros dados."""
     if source.is_dir():
         return read_lists(select_parts(disk_entries(source, depth)), None)
     if not source.is_file():
-        raise ReportError("O caminho informado não é um arquivo ZIP ou uma pasta de exportação.")
-    if source.suffix.lower() in {".html", ".htm"} and FILE_RX.fullmatch(source.name):
-        raise ReportError("As listas deste arquivo estão em HTML. " + HINT)
-    if source.suffix.lower() in {".html", ".htm", ".json"}:
-        raise ReportError("Selecione o ZIP original ou a pasta que contém as listas em JSON.")
+        raise ReportError("Este caminho não é um ZIP nem uma pasta." if source.exists() else
+                          "Não há nada neste caminho.", "Confira o caminho e tente de novo.")
+    extension = source.suffix.lower()
+    if extension in {".html", ".htm", ".json"}:
+        if not FILE_RX.fullmatch(source.name):
+            raise ReportError("Este arquivo não é a exportação do Instagram.", "Escolha o ZIP que o Instagram enviou.")
+        if extension != ".json":
+            raise ReportError("Esta exportação veio em HTML, e o FollowLens lê só JSON.", NEW_EXPORT)
+        raise ReportError("Este arquivo é só uma das listas, fora da pasta da exportação.",
+                          "Escolha o ZIP do Instagram ou a pasta com todas as listas.")
     try:
         with zipfile.ZipFile(source) as archive:
             return read_lists(select_parts(zip_entries(archive)), archive)
     except (zipfile.BadZipFile, zipfile.LargeZipFile, EOFError, NotImplementedError, zlib.error,
-            UnicodeError, RuntimeError, ValueError):
-        raise ReportError("Não foi possível ler o ZIP. Confira se ele está íntegro e se o download terminou.") from None
+            UnicodeError, RuntimeError, ValueError, OSError) as exc:
+        if isinstance(exc, OSError) and exc.errno != errno.EINVAL:  # EINVAL: o ZIP aponta para fora dele mesmo.
+            raise
+        raise ReportError("Não foi possível ler o ZIP.",
+                          "Confira se o download terminou e baixe o arquivo de novo.") from None

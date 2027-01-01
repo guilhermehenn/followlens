@@ -1,16 +1,16 @@
 #!/bin/sh
-# Inicia a partir de qualquer pasta, preservando os caminhos relativos recebidos.
+# Abre o FollowLens de qualquer pasta. Aceita as mesmas opções do programa (--ajuda).
 set -eu
-app_dir=$(CDPATH= cd -P "$(dirname "$0")" && pwd)
-if [ ! -f "$app_dir/followlens.py" ]; then
-    printf '%s\n' 'O arquivo followlens.py não foi encontrado ao lado deste iniciador.' \
-        'Extraia todo o ZIP do FollowLens e abra o iniciador da pasta extraída.' >&2
-    if [ -t 0 ]; then printf '%s' 'Pressione Enter para sair. '; read -r answer || :; fi
-    exit 2
-fi
-if ! command -v python3 >/dev/null 2>&1 || ! python3 -I -c 'import sys; sys.exit(sys.version_info < (3, 10))' 2>/dev/null; then
-    printf '%s\n' 'FollowLens requer Python 3.10 ou mais recente.' 'https://www.python.org/downloads/' >&2
-    if [ -t 0 ]; then printf '%s' 'Pressione Enter para sair. '; read -r answer || :; fi
-    exit 2
-fi
-exec python3 -I -B -X utf8 "$app_dir/followlens.py" "$@"
+app=$(CDPATH='' cd -P "$(dirname "$0")" && pwd)/src
+
+stop() {
+    printf '\n  %s\n  %s\n' "$1" "$2" >&2
+    if [ -t 0 ] && [ -z "${CI:-}" ]; then printf '\n  Enter fecha esta janela '; read -r _ || :; fi
+    exit 1
+}
+
+[ -f "$app/__main__.py" ] ||
+    stop 'Os arquivos do FollowLens não estão ao lado deste atalho.' 'Extraia o ZIP inteiro e abra o atalho da pasta extraída.'
+python3 -I -c 'import sys; sys.exit(sys.version_info < (3, 10))' 2>/dev/null ||
+    stop 'O FollowLens precisa do Python 3.10 ou mais recente.' 'Baixe em https://www.python.org/downloads/ e abra este atalho de novo.'
+exec python3 -I -B -X utf8 "$app" "$@"

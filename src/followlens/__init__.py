@@ -1,3 +1,3 @@
-"""FollowLens • análise local de conexões do Instagram."""
+"""FollowLens: compara quem segue você com quem você segue, sem sair do computador."""
 
-__version__ = "1.1.6"
+__version__ = "1.2.0"
