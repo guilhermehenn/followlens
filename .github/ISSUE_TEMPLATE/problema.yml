@@ -1,0 +1,55 @@
+name: Problem / Problema
+description: FollowLens failed, hung or showed something wrong. / O FollowLens falhou, travou ou mostrou algo errado.
+labels: ["bug"]
+body:
+  - type: markdown
+    attributes:
+      value: |
+        Thanks for reporting! **Never attach the ZIP from Instagram, the report or screenshots with real profiles.**
+        Obrigado por avisar! **Nunca anexe o ZIP do Instagram, o relatório nem capturas com perfis reais.**
+  - type: input
+    id: versao
+    attributes:
+      label: FollowLens version / Versão do FollowLens
+      description: "It shows at the top of the menu, under the name. / Aparece no topo do menu, abaixo do nome."
+      placeholder: "1.2.0"
+    validations:
+      required: true
+  - type: input
+    id: sistema
+    attributes:
+      label: System and Python version / Sistema e versão do Python
+      description: "Python: `py -3 --version` (Windows) or / ou `python3 --version`"
+      placeholder: "Windows 11, Python 3.14.0"
+    validations:
+      required: true
+  - type: dropdown
+    id: onde
+    attributes:
+      label: Where did it happen? / Onde aconteceu?
+      options:
+        - Opening FollowLens / Ao abrir o FollowLens
+        - Picking the ZIP or the folder / Ao escolher o ZIP ou a pasta
+        - Reading the export / Ao ler a exportação
+        - In the report, in the browser / No relatório, no navegador
+        - In the Instagram export step by step / No passo a passo da exportação
+    validations:
+      required: true
+  - type: textarea
+    id: aconteceu
+    attributes:
+      label: What happened / O que aconteceu
+      description: What you did and what showed on the screen. Replace real usernames. / O que você fez e o que apareceu na tela. Troque os @ reais.
+    validations:
+      required: true
+  - type: textarea
+    id: esperado
+    attributes:
+      label: What you expected / O que você esperava
+  - type: checkboxes
+    id: confere
+    attributes:
+      label: Before sending / Antes de enviar
+      options:
+        - label: There is no personal data here (usernames, files, folder names). / Não há dados pessoais aqui (nomes de usuário, arquivos, nomes de pastas).
+          required: true

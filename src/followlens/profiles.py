@@ -1,5 +1,4 @@
-"""Normalização dos identificadores, nomes e horários das conexões."""
-from __future__ import annotations
+"""Normalização dos @, nomes e horários que vêm no JSON do Instagram."""
 
 import re
 import unicodedata
@@ -24,11 +23,11 @@ def handle(value: object) -> str:
 
 
 def from_url(value: object) -> str:
-    """Extrai só um identificador. O endereço original nunca vai para o HTML."""
+    """Extrai só o @. O endereço original nunca vai para o relatório."""
     if not isinstance(value, str) or len(value) > 4096:
         return ""
     try:
-        # urlsplit pode remover tabulações e quebras, unindo partes de dois nomes.
+        # O urlsplit apagaria quebras e tabulações, juntando pedaços de dois nomes.
         if re.search(r"[\x00-\x1f\x7f]", value):
             return ""
         url = urlsplit(value.strip())
@@ -45,7 +44,7 @@ def from_url(value: object) -> str:
 
 
 def text_value(value: object) -> str:
-    """Repara o texto de alguns JSONs da Meta sem danificar Unicode válido."""
+    """Limpa um nome e desfaz os acentos trocados que a Meta grava em alguns JSONs."""
     if not isinstance(value, str):
         return ""
     text = value[:1024]
@@ -66,8 +65,8 @@ def text_value(value: object) -> str:
 
 
 @lru_cache(maxsize=64)
-def key_name(s: str) -> str:
-    normalized = unicodedata.normalize("NFKD", text_value(s)).casefold()
+def key_name(label: str) -> str:
+    normalized = unicodedata.normalize("NFKD", text_value(label)).casefold()
     return re.sub("[^a-z0-9]", "", normalized)
 
 
@@ -80,7 +79,7 @@ def timestamp(value: object) -> int:
         return 0
     if value >= 1_000_000_000_000:
         value /= 1000
-    # Datas além do ano 9999 não têm representação em datetime.
+    # O datetime só vai até o ano 9999.
     return int(value) if value < 253_402_214_400 else 0
 
 
@@ -95,7 +94,7 @@ def label_fields(fields: object) -> dict[str, object]:
 
 
 def profile_rows(row: object) -> Iterator[tuple[str, Profile] | None]:
-    """Cada posição inválida também consome uma unidade do limite de registros."""
+    """Perfis de um registro. None marca uma posição inválida, que também conta no limite de leitura."""
     if isinstance(row, str):
         user = handle(row) or from_url(row)
         yield (user, Profile()) if user else None
@@ -104,8 +103,6 @@ def profile_rows(row: object) -> Iterator[tuple[str, Profile] | None]:
         yield None
         return
 
-    # Os registros mais comuns só trazem string_list_data. Trate os rótulos
-    # apenas quando presentes, sem usar o endereço de um site como perfil.
     key = None
     direct = ""
     name = None
@@ -130,8 +127,7 @@ def profile_rows(row: object) -> Iterator[tuple[str, Profile] | None]:
         yield (direct, Profile(stamp, name)) if direct else None
         return
 
-    # Um único registro pode conter mais de uma pessoa. Cada posição consome
-    # o limite, mesmo que haja um username no nível superior.
+    # Um registro pode trazer mais de uma pessoa. O nome e a data dele só valem para o próprio dono.
     represented = False
     for item in strings:
         if not isinstance(item, dict):
@@ -146,7 +142,6 @@ def profile_rows(row: object) -> Iterator[tuple[str, Profile] | None]:
             continue
         if user == direct:
             represented = True
-        # Não transfira o nome e a data de uma pessoa para outro identificador.
         own_metadata = not direct or user == direct
         item_stamp = timestamp(item.get("timestamp")) or (stamp if own_metadata else 0)
         yield user, Profile(item_stamp, name if own_metadata else "")

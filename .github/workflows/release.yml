@@ -1,53 +1,60 @@
-name: Rascunho da versão
+name: Release
 
-# Uma tag vX.Y.Z testa o código nos três sistemas, monta o pacote no GitHub, publica o
-# atestado de procedência e cria um rascunho da versão. A publicação final é manual.
-'on':
+# Publica uma versão a partir da tag vX.Y.Z, em três etapas:
+# 1. Montar: confere se a tag é a versão do código e gera o followlens-X.Y.Z.zip, a cópia
+#    followlens.zip (link fixo do README), o SHA256SUMS.txt e as notas do CHANGELOG.
+# 2. Testar: roda todos os testes, extrai o ZIP e abre o atalho, no Windows e no Linux. O macOS é
+#    testado no CI, que a main exige.
+# 3. Publicar: gera o atestado de origem e cria a release.
+# Para ensaiar sem publicar: Actions › Release › Run workflow, na main. Faz tudo, menos criar a release.
+# Para publicar: git tag -a vX.Y.Z -m "FollowLens X.Y.Z" e git push origin vX.Y.Z.
+on:
   push:
-    tags: ['v*']
+    tags: ["v*.*.*"]
+  workflow_dispatch:
 
 permissions:
   contents: read
 
 concurrency:
-  group: rascunho-${{ github.ref }}
+  group: release
   cancel-in-progress: false
 
 jobs:
-  testes:
-    name: ${{ matrix.os }} · Python ${{ matrix.python }}
-    strategy:
-      fail-fast: true
-      matrix:
-        os: [ubuntu-latest, windows-latest, macos-latest]
-        python: ['3.10', '3.14']
-    runs-on: ${{ matrix.os }}
-    timeout-minutes: 12
+  pacote:
+    name: Montar o ZIP
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
-      - uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7.1.0
+      - name: A tag é a versão do código
+        if: github.ref_type == 'tag'
+        run: |
+          v="$(python3 tools/build.py --versao)"
+          [ "$GITHUB_REF_NAME" = "v$v" ] || { echo "::error::A tag é $GITHUB_REF_NAME, e o código está na versão $v"; exit 1; }
+      - name: ZIP e notas da versão
+        run: |
+          python3 tools/build.py
+          python3 tools/build.py --notas > dist/notas.md
+          cat dist/SHA256SUMS.txt
+      - name: Guardar o pacote
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
-          python-version: ${{ matrix.python }}
-      - name: Testar o código-fonte
-        run: python -I -B -X utf8 -m unittest discover -s tests
-      - name: Montar a distribuição
-        run: python -I -B -X utf8 tools/build.py
-      - name: Testar o script portátil
-        env:
-          FOLLOWLENS_SCRIPT: dist/followlens.py
-        run: python -I -B -X utf8 -m unittest discover -s tests
+          name: followlens-zip
+          path: dist/
+          if-no-files-found: error
+          retention-days: 7
 
-  rascunho:
-    name: Montar e criar o rascunho
-    needs: testes
-    runs-on: ubuntu-latest
+  testar:
+    name: Testar (${{ matrix.os }})
+    needs: pacote
+    strategy:
+      matrix:
+        os: [windows-latest, ubuntu-latest]
+    runs-on: ${{ matrix.os }}
     timeout-minutes: 10
-    permissions:
-      contents: write
-      id-token: write
-      attestations: write
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
@@ -55,30 +62,55 @@ jobs:
       - uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7.1.0
         with:
           python-version: '3.14'
-      - name: Conferir a tag com a versão do código
-        env:
-          TAG: ${{ github.ref_name }}
-        run: |
-          versao=$(python -I -B tools/build.py --versao)
-          if [ "v$versao" != "$TAG" ]; then
-            echo "::error::A tag $TAG não corresponde à versão $versao de src/followlens/__init__.py."
-            exit 1
-          fi
-      - name: Montar e conferir a distribuição
-        run: |
-          python -I -B -X utf8 tools/build.py
-          python -I -B -X utf8 tools/build.py --verificar dist/FollowLens-*.zip
-          python -I -B -X utf8 tools/build.py --notas > dist/notas.md
-      - name: Gerar o atestado de procedência
-        uses: actions/attest-build-provenance@4d101475d8b20a2381f78447822ac1eab6504dd8 # v4.2.2
+      - name: Testes
+        run: python -I -B -X utf8 -m unittest discover -s tests
+      # Outra pasta: os testes acima montam um ZIP próprio em dist/.
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
         with:
-          subject-path: dist/FollowLens-*.zip
-      - name: Criar o rascunho
+          name: followlens-zip
+          path: pacote
+      - name: Extrair e abrir o atalho no Windows
+        if: runner.os == 'Windows'
+        shell: pwsh
+        run: |
+          Expand-Archive -Path pacote\followlens.zip -DestinationPath teste
+          & cmd /c teste\followlens\FollowLens.bat --demo -o exemplo.html
+          if ($LASTEXITCODE -ne 0) { throw "FollowLens.bat saiu com $LASTEXITCODE" }
+          if (-not (Test-Path exemplo.html)) { throw 'O relatório não foi criado.' }
+      - name: Extrair e abrir o atalho no Linux
+        if: runner.os == 'Linux'
+        run: |
+          (cd pacote && sha256sum --check SHA256SUMS.txt)
+          unzip -q pacote/followlens.zip -d teste
+          ./teste/followlens/FollowLens.sh --demo -o exemplo.html
+          test -s exemplo.html
+
+  publicar:
+    name: Publicar
+    needs: [pacote, testar]
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    permissions:
+      contents: write # criar a release
+      id-token: write # assinar o atestado de origem
+      attestations: write # guardar o atestado
+    steps:
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          name: followlens-zip
+          path: dist
+      # Prova que o ZIP saiu deste workflow, a partir desta tag.
+      # Para conferir: gh attestation verify followlens-X.Y.Z.zip -R guilhermehenn/followlens
+      - name: Atestado de origem dos ZIPs
+        uses: actions/attest@1e69f48acb82d1966a394da916b4c1698aa569d6 # v4.2.2
+        with:
+          subject-path: dist/followlens*.zip
+      - name: Release
+        if: github.ref_type == 'tag'
         env:
           GH_TOKEN: ${{ github.token }}
-          TAG: ${{ github.ref_name }}
-          REPO: ${{ github.repository }}
+          GH_REPO: ${{ github.repository }}
         run: |
-          gh release create "$TAG" dist/FollowLens-*.zip dist/SHA256SUMS \
-            --repo "$REPO" --draft --verify-tag \
-            --title "FollowLens ${TAG#v}" --notes-file dist/notas.md
+          v="${GITHUB_REF_NAME#v}"
+          gh release create "$GITHUB_REF_NAME" "dist/followlens-$v.zip" dist/followlens.zip dist/SHA256SUMS.txt \
+            --title "FollowLens $v" --notes-file dist/notas.md --verify-tag

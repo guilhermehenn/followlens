@@ -1,427 +1,466 @@
 (() => {
   'use strict';
 
+  const $ = (selector, root = document) => root.querySelector(selector);
+  const $$ = (selector, root = document) => [...root.querySelectorAll(selector)];
+  const clone = id => $('#' + id).content.cloneNode(true);
   const root = document.documentElement;
-  const el = selector => document.querySelector(selector);
-  const all = selector => Array.from(document.querySelectorAll(selector));
-  const cards = all('.category');
-  const tabs = el('.cards');
-  const explorer = el('#explorar');
-  const title = el('#active-title');
-  const controls = el('.toolbar');
-  const input = el('#query');
-  const order = el('#order');
-  const size = el('#size');
-  const clear = el('#clear');
-  const shortcut = el('#shortcut');
-  const empty = el('.empty');
-  const bottom = el('.bottom');
-  const bottomPager = el('.bottom-pager');
-  const ranges = all('.range');
-  const steps = all('.step');
-  const rowTemplate = el('#profile-row').content.firstElementChild;
-  const theme = el('#theme');
-  const dark = matchMedia('(prefers-color-scheme: dark)');
-  const compact = matchMedia('(max-width: 760px)');
-  const narrow = matchMedia('(max-width: 555px)');
-  const printMedia = matchMedia('print');
+  root.classList.add('js');
 
-  function isDark() {
-    return root.dataset.theme ? root.dataset.theme === 'dark' : dark.matches;
-  }
+  // Tema
 
-  function themeText() {
-    const label = isDark() ? 'Usar tema claro' : 'Usar tema escuro';
-    theme.setAttribute('aria-label', label);
-    theme.title = label;
-  }
-
+  const theme = $('#theme');
+  const systemDark = matchMedia('(prefers-color-scheme: dark)');
+  const isDark = () => root.dataset.theme ? root.dataset.theme === 'dark' : systemDark.matches;
+  const nameTheme = () => theme.setAttribute('aria-label', isDark() ? 'Usar o tema claro' : 'Usar o tema escuro');
   theme.addEventListener('click', () => {
     root.dataset.theme = isDark() ? 'light' : 'dark';
-    themeText();
+    nameTheme();
   });
-  dark.addEventListener('change', themeText);
-  themeText();
+  systemDark.addEventListener('change', nameTheme);
+  nameTheme();
+
+  // Guia de exportação
+
+  const guide = $('#guide');
+  $('#open-guide').addEventListener('click', () => {
+    guide.showModal();
+    $('.guide-body').focus(); // As setas e Page Down já rolam o texto.
+    $('.guide-body').scrollTop = 0;
+  });
+  $('#close-guide').addEventListener('click', () => guide.close());
+  guide.addEventListener('click', event => {
+    if (event.target === guide) guide.close();
+  });
+
+  // Lista suspensa. A do navegador (<select>) muda de aparência em cada sistema.
+  // O teclado segue o padrão "select-only combobox" do WAI-ARIA.
+
+  function createSelect(host, onChange) {
+    host.append(clone('select'));
+    const button = $('button', host);
+    const list = $('ul', host);
+    const text = $('.value', host);
+    let options = [];
+    let value;
+    let active = 0;
+    let typed = '';
+    let typedAt = 0;
+    list.id = host.id + '-list';
+    list.setAttribute('aria-label', host.dataset.label);
+    button.setAttribute('aria-controls', list.id);
+
+    const isOpen = () => !list.hidden;
+    const indexOfValue = () => Math.max(0, options.findIndex(option => option.value === value));
+
+    function setActive(index) {
+      active = Math.max(0, Math.min(options.length - 1, index));
+      [...list.children].forEach((item, i) => item.classList.toggle('active', i === active));
+      button.setAttribute('aria-activedescendant', list.children[active].id);
+      list.children[active].scrollIntoView({ block: 'nearest' });
+    }
+    function open() {
+      if (isOpen()) return;
+      list.hidden = false;
+      button.setAttribute('aria-expanded', 'true');
+      const space = innerHeight - button.getBoundingClientRect().bottom;
+      host.classList.toggle('above', space < list.offsetHeight + 12 && button.getBoundingClientRect().top > space);
+      setActive(indexOfValue());
+    }
+    function close() {
+      list.hidden = true;
+      button.setAttribute('aria-expanded', 'false');
+      button.removeAttribute('aria-activedescendant');
+    }
+    function show() {
+      const current = options[indexOfValue()];
+      text.textContent = current.label;
+      button.setAttribute('aria-label', host.dataset.label + ': ' + current.label);
+      [...list.children].forEach((item, i) => item.setAttribute('aria-selected', String(options[i].value === value)));
+    }
+    function pick(index) {
+      const changed = options[index].value !== value;
+      value = options[index].value;
+      show();
+      close();
+      if (changed) onChange(value);
+    }
+    const isTyping = () => Date.now() - typedAt < 600;
+    function typeahead(key) {
+      typed = isTyping() ? typed + key : key;
+      typedAt = Date.now();
+      const index = options.findIndex(option => normalize(option.label).startsWith(normalize(typed)));
+      if (index >= 0) setActive(index);
+    }
+
+    button.addEventListener('click', () => isOpen() ? close() : open());
+    button.addEventListener('blur', close);
+    button.addEventListener('keydown', event => {
+      if (event.ctrlKey || event.metaKey || event.altKey) return;
+      const { key } = event;
+      if (!isOpen()) {
+        if (!['ArrowDown', 'ArrowUp', 'Enter', ' '].includes(key)) return;
+        open();
+      } else if (key === 'Enter' || (key === ' ' && !isTyping())) {
+        pick(active);
+      } else if (key === 'Tab') {
+        pick(active);
+        return;
+      } else if (key === 'Escape') {
+        close();
+      } else if (key === 'ArrowDown' || key === 'ArrowUp') {
+        setActive(active + (key === 'ArrowDown' ? 1 : -1));
+      } else if (key === 'Home' || key === 'End') {
+        setActive(key === 'Home' ? 0 : options.length - 1);
+      } else if (key.length === 1) {
+        typeahead(key);
+      } else {
+        return;
+      }
+      event.preventDefault();
+      event.stopPropagation();
+    });
+    // O foco fica no botão: sem isto, clicar em uma opção o perderia antes da escolha.
+    list.addEventListener('pointerdown', event => event.preventDefault());
+    list.addEventListener('mousedown', event => event.preventDefault());
+    list.addEventListener('pointermove', event => {
+      const index = [...list.children].indexOf(event.target.closest('li'));
+      if (index >= 0 && index !== active) setActive(index);
+    });
+    list.addEventListener('click', event => {
+      const index = [...list.children].indexOf(event.target.closest('li'));
+      if (index >= 0) pick(index);
+    });
+
+    return {
+      host,
+      get value() { return value; },
+      set(newOptions, newValue) {
+        options = newOptions;
+        value = newValue;
+        list.replaceChildren(...options.map((option, i) => {
+          const item = clone('option').firstElementChild;
+          item.id = list.id + '-' + i;
+          $('span', item).textContent = option.label;
+          return item;
+        }));
+        show();
+        close();
+      },
+      focus: () => button.focus()
+    };
+  }
+
+  // Dados
 
   const normalize = text => text.normalize('NFKD').replace(/[\u0300-\u036f]/g, '')
     .toLocaleLowerCase('pt-BR').replace(/\s+/g, ' ').trim();
   const collator = new Intl.Collator('pt-BR', { sensitivity: 'base', numeric: true });
   const format = new Intl.NumberFormat('pt-BR').format;
-  const alphabet = (a, b) => collator.compare(a.key, b.key) || collator.compare(a.user, b.user);
-  const options = {
-    newest: 'Mais recentes', oldest: 'Mais antigos', az: 'Usuário A–Z', za: 'Usuário Z–A', name: 'Nome A–Z'
+  const byUser = (a, b) => collator.compare(a.key, b.key) || collator.compare(a.user, b.user);
+  // Sem data ou sem nome, o perfil fica no fim, seja qual for a ordem.
+  const orders = {
+    newest: { label: 'Mais recentes', compare: (a, b) => b.stamp - a.stamp || byUser(a, b) },
+    oldest: { label: 'Mais antigos', compare: (a, b) => !a.stamp - !b.stamp || a.stamp - b.stamp || byUser(a, b) },
+    az: { label: '@ de A a Z', compare: byUser },
+    za: { label: '@ de Z a A', compare: (a, b) => byUser(b, a) },
+    name: { label: 'Nome', compare: (a, b) => !a.name - !b.name || collator.compare(a.name, b.name) || byUser(a, b) }
   };
-  // Registros sem data ou nome ficam por último nos dois sentidos.
-  const comparators = {
-    newest: (a, b) => b.ts - a.ts || alphabet(a, b),
-    oldest: (a, b) => Number(!a.ts) - Number(!b.ts) || a.ts - b.ts || alphabet(a, b),
-    az: alphabet,
-    za: (a, b) => alphabet(b, a),
-    name: (a, b) => Number(!a.name) - Number(!b.name) || collator.compare(a.name, b.name) || alphabet(a, b)
-  };
+  const PAGE = 25;
+  const sizes = [
+    { value: PAGE, label: '25 por página' }, { value: 50, label: '50 por página' },
+    { value: 100, label: '100 por página' }, { value: 0, label: 'Todos' }
+  ];
 
-  const lists = all('.listing').map((section, index) => ({
-    section,
-    card: cards[index],
-    list: section.querySelector('.page'),
-    table: section.querySelector('.table-wrap'),
-    rows: null,
-    query: '',
-    page: 0,
-    perPage: 25,
-    frame: 0,
-    sort: ''
+  const tabs = $$('.tab');
+  const views = $$('.listing').map((section, index) => ({
+    section, tab: tabs[index], page: $('.page', section), table: $('.table', section),
+    rows: null, orders: [], order: '', query: '', start: 0, size: PAGE, frame: 0
   }));
-  function indexFromUrl() {
-    const index = lists.findIndex(state => '#' + state.section.id === location.hash);
-    if (index >= 0) return index;
-    const populated = lists.findIndex(state => state.list);
-    return populated >= 0 ? populated : Math.max(0, lists.findIndex(state => !state.section.dataset.unavailable));
-  }
-  let selected = indexFromUrl();
+  const links = $('main').dataset.links === 'on';
+  let current;
 
-  // Cada lote contém tuplas ReportRow produzidas em report.py. Trate nomes como texto.
-  function prepare(state) {
-    if (state.rows) return;
-    state.rows = [];
-    for (const batch of state.section.querySelectorAll('template.profiles')) {
-      for (const [user, display, ts, iso, label] of JSON.parse(batch.content.textContent)) {
-        state.rows.push({
-          user, display, ts, iso, label,
-          key: user.replace(/[_.]/g, ''),
-          name: display ? normalize(display) : ''
+  // Cada <template> traz um lote de linhas, na ordem de ReportRow (report.py).
+  function load(view) {
+    if (view.rows) return;
+    view.rows = [];
+    for (const batch of $$('template.profiles', view.section)) {
+      for (const [user, display, stamp, iso, label] of JSON.parse(batch.content.textContent)) {
+        view.rows.push({
+          user, display, stamp, iso, label,
+          key: user.replace(/[_.]/g, ''), name: display ? normalize(display) : ''
         });
       }
       batch.remove();
     }
-    if (!state.rows.length) {
-      state.section.tabIndex = 0;
-      return;
-    }
-    state.keys = ['az', 'za'];
-    if (state.rows.some(row => row.ts)) state.keys.unshift('newest', 'oldest');
-    if (state.rows.some(row => row.name)) state.keys.push('name');
-    state.sort = state.keys[0];
+    view.orders = ['az', 'za'];
+    if (view.rows.some(row => row.stamp)) view.orders.unshift('newest', 'oldest');
+    if (view.rows.some(row => row.name)) view.orders.push('name');
+    view.order = view.orders[0];
   }
 
-  function createRow(row, pending) {
-    const node = rowTemplate.cloneNode(true);
-    const avatar = node.querySelector('.avatar');
-    const handle = node.querySelector('.handle');
-    const extra = node.querySelector('.extra');
-    const link = node.querySelector('a.profile');
-    node.dataset.u = row.user;
-    let color = 0;
-    for (const char of row.user) color = (color * 31 + char.charCodeAt(0)) % 8;
-    avatar.classList.add('av' + color);
-    avatar.textContent = row.user.match(/[a-z0-9]/i)?.[0].toUpperCase() || '_';
-    handle.textContent = '@' + row.user;
-    if (row.display) {
-      const name = document.createElement('bdi');
-      name.textContent = row.display;
-      if (pending) {
-        name.className = 'request-name';
-        handle.append(name);
-      } else {
-        extra.append(name);
-      }
+  function matches(view) {
+    if (view.sorted !== view.order) {
+      view.rows.sort(orders[view.order].compare);
+      view.sorted = view.order;
+      view.searched = null;
     }
-    if (row.ts) {
+    const query = normalize(view.query);
+    if (view.searched !== query) {
+      const onlyUser = query.startsWith('@');
+      const term = query.replace(/^@/, '').trim();
+      view.found = term
+        ? view.rows.filter(row => row.user.includes(term) || (!onlyUser && row.name.includes(term)))
+        : view.rows;
+      view.searched = query;
+    }
+    return view.found;
+  }
+
+  // Linhas
+
+  function createRow(row, kind) {
+    const item = clone('row').firstElementChild;
+    let user = $('.user', item);
+    $('bdi', user).textContent = '@' + row.user;
+    item.dataset.u = row.user;
+    if (links) {
+      user.href = 'https://www.instagram.com/' + encodeURIComponent(row.user) + '/';
+    } else {
+      const text = document.createElement('span');
+      text.className = 'user';
+      text.append(...user.childNodes);
+      user.replaceWith(text);
+      user = text;
+      $('.i', item).remove();
+    }
+    if (row.display && kind === 'pendentes') {
+      const name = document.createElement('small');
+      name.textContent = row.display;
+      user.append(name);
+    }
+    const detail = document.createElement('span');
+    detail.className = 'detail';
+    if (kind === 'amigos') {
+      detail.textContent = row.display;
+    } else if (row.stamp) {
       const time = document.createElement('time');
       time.dateTime = row.iso;
-      time.textContent = row.label;
-      if (pending) {
-        const hour = document.createElement('span');
-        hour.className = 'request-hour';
-        hour.textContent = ' · ' + row.iso.slice(11, 16);
-        time.append(hour);
-        time.setAttribute('aria-label', 'Pedido enviado em ' + row.label + ' às ' + row.iso.slice(11, 16));
-      }
-      extra.append(time);
+      time.dataset.prefix = kind === 'pendentes' ? 'enviado em' : 'desde';
+      time.textContent = row.label + (kind === 'pendentes' ? ' · ' + row.iso.slice(11, 16) : '');
+      detail.append(time);
+    } else {
+      detail.textContent = 'sem data';
     }
-    if (!extra.hasChildNodes()) {
-      extra.classList.add('none');
-      extra.textContent = '—';
-      extra.setAttribute('aria-label', 'Não informado');
-    }
-    if (link) {
-      link.href = 'https://www.instagram.com/' + encodeURIComponent(row.user) + '/';
-      link.setAttribute('aria-label', 'Ver perfil de @' + row.user + ' no Instagram em nova aba');
-    }
-    return node;
+    user.after(detail);
+    return item;
   }
 
-  function clearRows(state) {
-    if (!state.list) return;
-    cancelAnimationFrame(state.frame);
-    state.list.removeAttribute('aria-busy');
-    state.list.replaceChildren();
+  function clearRows(view) {
+    cancelAnimationFrame(view.frame);
+    view.page?.removeAttribute('aria-busy');
+    view.page?.replaceChildren();
   }
 
-  function showRows(state, rows, { printing = false, focusUser } = {}) {
-    clearRows(state);
-    const pending = state.section.id === 'pendentes';
-    // Em "Todos", ceda tempo ao navegador entre lotes. Uma nova busca cancela o lote anterior.
-    const batchSize = printing ? rows.length : 250;
-    let index = 0;
-    function appendBatch() {
+  // Listas enormes entram aos poucos, para a página não travar. Uma nova busca cancela o resto.
+  function showRows(view, rows, batch = 400) {
+    clearRows(view);
+    let next = 0;
+    (function append() {
       const fragment = document.createDocumentFragment();
-      const end = Math.min(index + batchSize, rows.length);
-      let restoreFocus;
-      while (index < end) {
-        const row = rows[index++];
-        const node = createRow(row, pending);
-        if (focusUser === row.user) restoreFocus = node.querySelector('a.profile');
-        fragment.append(node);
-      }
-      state.list.append(fragment);
-      restoreFocus?.focus({ preventScroll: true });
-      if (index < rows.length) {
-        state.list.setAttribute('aria-busy', 'true');
-        state.frame = requestAnimationFrame(appendBatch);
+      for (const row of rows.slice(next, next += batch)) fragment.append(createRow(row, view.section.id));
+      view.page.append(fragment);
+      if (next < rows.length) {
+        view.page.setAttribute('aria-busy', 'true');
+        view.frame = requestAnimationFrame(append);
       } else {
-        state.list.removeAttribute('aria-busy');
+        view.page.removeAttribute('aria-busy');
       }
-    }
-    appendBatch();
+    })();
   }
 
-  function matchesFor(state) {
-    if (state.lastSort !== state.sort) {
-      state.rows.sort(comparators[state.sort]);
-      state.lastSort = state.sort;
-      state.lastQuery = null;
-    }
-    const raw = normalize(state.query);
-    if (state.lastQuery !== raw) {
-      const query = raw.replace(/^@/, '').trim();
-      const onlyUser = raw.startsWith('@');
-      state.matches = query ? state.rows.filter(row =>
-        row.user.includes(query) || (!onlyUser && row.name.includes(query))
-      ) : state.rows;
-      state.lastQuery = raw;
-    }
-    return state.matches;
+  // Controles
+
+  const explorer = $('#explorer');
+  const toolbar = $('.toolbar');
+  const input = $('#query');
+  const clear = $('#clear');
+  const shortcut = $('#shortcut');
+  const nothing = $('.nothing');
+  const bottom = $('.bottom');
+  const pagers = $$('.pager');
+  for (const pager of pagers) pager.append(clone('pager'));
+  $('.toolbar .range').setAttribute('aria-live', 'polite');
+
+  const order = createSelect($('#order'), value => update({ order: value, start: 0 }));
+  const size = createSelect($('#size'), value => {
+    update({ size: value, start: value ? Math.floor(current.start / value) * value : 0 });
+  });
+
+  function update(changes) {
+    Object.assign(current, changes);
+    render();
   }
 
-  function updatePager(total, start, end, limit) {
-    const paginated = total > limit;
-    let text = total === 1 ? '1 perfil' : format(total) + ' perfis';
-    if (paginated) text = format(start + 1) + '–' + format(end) + ' de ' + format(total);
-    for (const range of ranges) range.textContent = text;
-    for (const step of steps) {
-      step.disabled = step.dataset.go === '-1' ? start === 0 : end === total;
-      step.hidden = !paginated;
+  function render() {
+    const view = current;
+    toolbar.hidden = !view.page;
+    nothing.hidden = bottom.hidden = true;
+    if (!view.page) return;
+    const found = matches(view);
+    const limit = view.size || Math.max(1, found.length);
+    if (view.start >= found.length) view.start = Math.max(0, Math.ceil(found.length / limit) - 1) * limit;
+    const end = Math.min(found.length, view.start + limit);
+    showRows(view, found.slice(view.start, end));
+
+    view.table.hidden = !found.length;
+    nothing.hidden = !!found.length;
+    clear.hidden = !view.query;
+    shortcut.hidden = !!view.query;
+    bottom.hidden = found.length <= PAGE;
+    const paged = found.length > limit;
+    for (const pager of pagers) {
+      $('.range', pager).textContent = paged
+        ? `${format(view.start + 1)}–${format(end)} de ${format(found.length)}`
+        : found.length === 1 ? '1 perfil' : format(found.length) + ' perfis';
+      const [back, forward] = $$('button', pager);
+      back.hidden = forward.hidden = !paged;
+      back.disabled = view.start === 0;
+      forward.disabled = end === found.length;
     }
-    bottom.hidden = total <= 25;
-    bottomPager.hidden = !paginated;
   }
 
-  function render(focusUser) {
-    const state = lists[selected];
-    controls.hidden = !state.rows.length;
-    if (controls.hidden) {
-      empty.hidden = bottom.hidden = true;
-      return;
+  function choose(view) {
+    if (view === current) return;
+    if (current) clearRows(current);
+    current = view;
+    for (const other of views) {
+      const selected = other === view;
+      other.section.hidden = !selected;
+      other.tab.setAttribute('aria-selected', String(selected));
+      other.tab.tabIndex = selected ? 0 : -1;
     }
-    const matches = matchesFor(state);
-    const total = matches.length;
-    const limit = state.perPage || state.rows.length;
-    state.page = Math.max(0, Math.min(state.page, Math.ceil(total / limit) - 1));
-    const start = state.page * limit;
-    const end = Math.min(total, start + limit);
-    showRows(state, state.perPage ? matches.slice(start, end) : matches, { focusUser });
-    clear.hidden = !state.query;
-    shortcut.hidden = !!state.query;
-    state.table.hidden = total === 0;
-    empty.hidden = total !== 0;
-    updatePager(total, start, end, limit);
-  }
-
-  function searchLabel() {
-    const hasName = lists[selected].keys?.includes('name');
-    const label = hasName ? 'Buscar por nome ou @usuário' : 'Buscar por @usuário';
-    input.placeholder = narrow.matches ? (hasName ? 'Nome ou @' : 'Buscar @') : label;
-    input.setAttribute('aria-label', label + ' na lista ' + title.textContent);
-  }
-  narrow.addEventListener('change', searchLabel);
-
-  function choose(index) {
-    if (index !== selected) clearRows(lists[selected]);
-    selected = index;
-    const current = lists[index];
-    prepare(current);
-    const zone = current.section.querySelector('.zone');
-    title.textContent = zone ? 'Pedidos enviados · ' + zone.textContent : current.card.querySelector('.clabel').textContent;
-    title.className = 'interactive ' + current.section.id;
-    size.value = String(current.perPage);
-    size.parentElement.hidden = current.rows.length <= 25;
-    order.parentElement.hidden = current.rows.length <= 1;
-    lists.forEach((state, i) => {
-      state.card.setAttribute('aria-selected', String(i === index));
-      state.card.tabIndex = i === index ? 0 : -1;
-      state.section.hidden = i !== index;
-    });
-    if (current.keys) {
-      input.value = current.query;
-      searchLabel();
-      order.replaceChildren(...current.keys.map(key => new Option(options[key], key)));
-      order.value = current.sort;
+    load(view);
+    if (view.page) {
+      const hint = view.orders.includes('name') ? 'Buscar por nome ou @' : 'Buscar por @';
+      input.value = view.query;
+      input.placeholder = hint;
+      input.setAttribute('aria-label', `${hint} em ${$('.tab-name', view.tab).textContent}`);
+      order.set(view.orders.map(key => ({ value: key, label: orders[key].label })), view.order);
+      size.set(sizes, view.size);
+      order.host.hidden = view.rows.length < 2;
+      size.host.hidden = view.rows.length <= PAGE;
     }
     render();
   }
 
-  function activate(index) {
-    if (index !== selected) choose(index);
-    const hash = '#' + lists[index].section.id;
+  function toExplorer() {
+    if (explorer.getBoundingClientRect().top < 0) explorer.scrollIntoView();
+  }
+
+  // Endereço: cada lista tem o seu (#sigo), e os botões voltar e avançar funcionam.
+
+  function viewFromAddress() {
+    return views.find(view => '#' + view.section.id === location.hash)
+      || views.find(view => view.page) || views[0];
+  }
+  function open(view) {
+    choose(view);
+    const hash = '#' + view.section.id;
     if (location.hash === hash) return;
     try {
       history.pushState(null, '', hash);
     } catch {
-      // Alguns visualizadores de arquivos locais restringem a API de histórico.
-      location.hash = hash;
+      location.hash = hash; // Alguns visualizadores bloqueiam o histórico em arquivos locais.
     }
   }
+  const followAddress = () => choose(viewFromAddress());
+  addEventListener('popstate', followAddress);
+  addEventListener('hashchange', followAddress);
 
-  function syncLocation() {
-    const index = indexFromUrl();
-    if (index !== selected) choose(index);
-    if (location.hash === '#' + lists[index].section.id) {
-      alignAnchor();
-      requestAnimationFrame(toToolbar);
-    }
-  }
-  // O navegador pode voltar à âncora após carregar a fonte. Reserve o espaço real
-  // do título e dos filtros também para essa rolagem nativa.
-  function alignAnchor() {
-    const section = lists[selected].section;
-    section.style.scrollMarginTop = (section.offsetTop - explorer.offsetTop + 12) + 'px';
-  }
-  window.addEventListener('hashchange', syncLocation);
-  window.addEventListener('popstate', syncLocation);
-  window.addEventListener('load', syncLocation, { once: true });
+  $('.tabs').setAttribute('role', 'tablist');
+  views.forEach((view, index) => {
+    view.tab.setAttribute('role', 'tab');
+    view.section.setAttribute('role', 'tabpanel');
+    if (!view.page) view.section.tabIndex = 0;
+    view.tab.addEventListener('click', event => {
+      if (event.ctrlKey || event.metaKey || event.shiftKey || event.altKey) return;
+      event.preventDefault();
+      open(view);
+    });
+    view.tab.addEventListener('keydown', event => {
+      if (event.ctrlKey || event.metaKey || event.shiftKey || event.altKey) return;
+      const last = views.length - 1;
+      const target = {
+        ArrowRight: index === last ? 0 : index + 1, ArrowLeft: index ? index - 1 : last, Home: 0, End: last, ' ': index
+      }[event.key];
+      if (target === undefined) return;
+      event.preventDefault();
+      open(views[target]);
+      views[target].tab.focus();
+    });
+  });
 
-  function runSearch() {
-    lists[selected].query = input.value;
-    lists[selected].page = 0;
-    render();
-  }
+  // Busca, páginas e atalhos
 
   function clearSearch() {
     input.value = '';
-    runSearch();
+    update({ query: '', start: 0 });
     input.focus();
   }
-
-  function toToolbar() {
-    if (explorer.getBoundingClientRect().top < 0) explorer.scrollIntoView({ block: 'start' });
-  }
-
-  // Imprimir inclui todas as listas. Ao sair, restabeleça os filtros e a página.
-  let printing = false;
-  let focusedBeforePrint;
-  function setPrinting(enabled) {
-    if (printing === enabled) return;
-    printing = enabled;
-    if (printing) focusedBeforePrint = document.activeElement?.closest('li[data-u]')?.dataset.u;
-    for (const state of lists) {
-      if (!state.list) continue;
-      if (printing) {
-        prepare(state);
-        showRows(state, state.rows, { printing: true });
-      } else {
-        clearRows(state);
-      }
-    }
-    if (!printing) {
-      render(focusedBeforePrint);
-      focusedBeforePrint = undefined;
-    }
-  }
-  window.addEventListener('beforeprint', () => setPrinting(true));
-  window.addEventListener('afterprint', () => setPrinting(false));
-  printMedia.addEventListener('change', event => setPrinting(event.matches));
-
-  tabs.setAttribute('role', 'tablist');
-  const orientation = () => tabs.setAttribute('aria-orientation', compact.matches ? 'vertical' : 'horizontal');
-  orientation();
-  compact.addEventListener('change', orientation);
-  lists.forEach(({ card, section }, i) => {
-    card.setAttribute('role', 'tab');
-    section.setAttribute('role', 'tabpanel');
-    card.addEventListener('click', event => {
-      if (event.ctrlKey || event.metaKey || event.shiftKey || event.altKey) return;
-      event.preventDefault();
-      activate(i);
-    });
-    card.addEventListener('keydown', event => {
-      if (event.altKey || event.ctrlKey || event.metaKey || event.shiftKey || event.isComposing) return;
-      const n = cards.length;
-      const next = { ArrowRight: (i + 1) % n, ArrowLeft: (i + n - 1) % n, Home: 0, End: n - 1, ' ': i };
-      if (compact.matches) {
-        next.ArrowUp = next.ArrowLeft;
-        next.ArrowDown = next.ArrowRight;
-      }
-      if (!Object.prototype.hasOwnProperty.call(next, event.key)) return;
-      event.preventDefault();
-      activate(next[event.key]);
-      cards[selected].focus();
-    });
-  });
-
-  input.addEventListener('input', runSearch);
+  input.addEventListener('input', () => update({ query: input.value, start: 0 }));
   clear.addEventListener('click', clearSearch);
-  el('#reset').addEventListener('click', clearSearch);
-  order.addEventListener('change', () => {
-    lists[selected].sort = order.value;
-    lists[selected].page = 0;
-    render();
+  $('#reset').addEventListener('click', clearSearch);
+  $('#to-top').addEventListener('click', () => {
+    scrollTo(0, 0);
+    $('h1').focus({ preventScroll: true });
   });
-  size.addEventListener('change', () => {
-    const state = lists[selected];
-    const pos = state.page * state.perPage;
-    state.perPage = Number(size.value);
-    state.page = state.perPage ? Math.floor(pos / state.perPage) : 0;
-    render();
-    toToolbar();
-  });
-  for (const step of steps) {
-    step.addEventListener('click', () => {
-      const fromBottom = step.closest('.bottom');
-      lists[selected].page += Number(step.dataset.go);
-      render();
-      toToolbar();
-      if (fromBottom || step.disabled) {
-        const next = el('.top-pager [data-go="' + step.dataset.go + '"]:not(:disabled)')
-          || el('.top-pager button:not(:disabled)');
-        next?.focus({ preventScroll: true });
+  for (const button of $$('[data-go]')) {
+    button.addEventListener('click', () => {
+      update({ start: Math.max(0, current.start + Number(button.dataset.go) * current.size) });
+      const fromBottom = bottom.contains(button);
+      if (fromBottom) toExplorer();
+      if (fromBottom || button.disabled) {
+        const [back, forward] = $$('.toolbar [data-go]');
+        (button.dataset.go === '1' && !forward.disabled ? forward : back.disabled ? forward : back)
+          .focus({ preventScroll: true });
       }
     });
   }
   document.addEventListener('keydown', event => {
-    if (event.ctrlKey || event.metaKey || event.altKey || event.isComposing || controls.hidden) return;
-    if (event.key === '/' && !['INPUT', 'SELECT', 'TEXTAREA'].includes(event.target.tagName)) {
+    if (event.ctrlKey || event.metaKey || event.altKey || event.isComposing || guide.open || toolbar.hidden) return;
+    if (event.key === '/' && event.target !== input) {
       event.preventDefault();
       input.focus();
       input.select();
-    }
-    if (event.key === 'Escape' && event.target.tagName !== 'SELECT' && input.value) {
+    } else if (event.key === 'Escape' && input.value) {
       event.preventDefault();
       clearSearch();
     }
   });
-  el('#to-controls').addEventListener('click', () => {
-    toToolbar();
-    input.focus({ preventScroll: true });
-  });
-  el('#back').addEventListener('click', () => {
-    window.scrollTo(0, 0);
-    const card = cards[selected];
-    const target = card.getBoundingClientRect().bottom <= innerHeight ? card : el('h1');
-    target.focus({ preventScroll: true });
-  });
-  choose(selected);
-  root.classList.add('js');
-  if (location.hash) alignAnchor();
+
+  // A impressão leva as quatro listas inteiras. Depois, a tela volta a ser como era.
+
+  let printing = false;
+  function setPrinting(enabled) {
+    if (printing === enabled) return;
+    printing = enabled;
+    for (const view of views) {
+      if (!view.page) continue;
+      if (enabled) {
+        load(view);
+        showRows(view, view.rows, Infinity);
+      } else {
+        clearRows(view);
+      }
+    }
+    if (!enabled) render();
+  }
+  addEventListener('beforeprint', () => setPrinting(true));
+  addEventListener('afterprint', () => setPrinting(false));
+  const printMedia = matchMedia('print');
+  printMedia.addEventListener('change', event => setPrinting(event.matches));
+
+  choose(viewFromAddress());
   setPrinting(printMedia.matches);
 })();

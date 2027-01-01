@@ -36,6 +36,3 @@ Desktop.ini
 .idea/
 .vscode/
 *.swp
-
-# Testes opcionais de interface
-node_modules/

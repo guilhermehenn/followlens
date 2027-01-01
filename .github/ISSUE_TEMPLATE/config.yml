@@ -1,0 +1,8 @@
+blank_issues_enabled: false
+contact_links:
+  - name: How to export from Instagram / Como exportar do Instagram
+    url: https://github.com/guilhermehenn/followlens/blob/main/docs/como-exportar.md
+    about: Step by step, with what usually goes wrong. / Passo a passo, com o que costuma dar errado.
+  - name: Security vulnerability / Falha de segurança
+    url: https://github.com/guilhermehenn/followlens/security/advisories/new
+    about: Report it privately, not in a public issue. / Avise em particular, não numa issue pública.

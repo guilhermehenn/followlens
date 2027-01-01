@@ -1,5 +1,3 @@
 #!/bin/sh
-# Atalho do Finder para o mesmo iniciador usado no Linux.
-set -eu
-app_dir=$(CDPATH= cd -P "$(dirname "$0")" && pwd)
-exec /bin/sh "$app_dir/FollowLens.sh" "$@"
+# Atalho do macOS: o Finder só abre no Terminal os arquivos .command.
+exec /bin/sh "$(dirname "$0")/FollowLens.sh" "$@"

@@ -1,21 +1,87 @@
-# Security and privacy
+# Security policy · Política de segurança
 
-## Personal data
+[English](#english) · [Português](#português)
 
-Your Instagram ZIP may include other account information besides the connection lists. Keep the export and the HTML report in a private folder, outside any repository. The report is a readable, unencrypted file. Anyone who gets a copy can see every list, including profiles hidden by filters. Printing the page, or saving it as a PDF from the browser, also includes every available profile.
+## English
 
-The program reads JSON lists from one export at a time. Profile links are built only from validated usernames. The report embeds its local resources and only allows the JavaScript written by the generator itself. The demo uses made-up data and turns off external links.
+### Supported versions
 
-## Supported versions
+| Version | Gets security fixes |
+| --- | --- |
+| 1.2.x | Yes |
+| Earlier | No |
 
-Only the [latest release](https://github.com/guilhermehenn/FollowLens/releases/latest) receives fixes.
+### Reporting a vulnerability
 
-## Reporting a vulnerability
+Please don't open a public issue. Use **Security › Report a vulnerability** in this repository
+([direct link](https://github.com/guilhermehenn/followlens/security/advisories/new)). Tell us what happens, how to
+reproduce it with made-up data, and the FollowLens, Python and system versions.
 
-Please use private reporting: open the **Security** tab and click **Report a vulnerability** ([direct link](https://github.com/guilhermehenn/FollowLens/security/advisories/new)). Only the maintainer sees the report. Please don't post exploit details in a public issue. Reports in English or Portuguese are welcome.
+You'll get a first answer within 7 days. A confirmed vulnerability gets a fix and a new version, and whoever reported
+it is credited in the release notes, if they want.
 
-Include the FollowLens version, your operating system, the Python version, what happened and the impact. Use only made-up data to demonstrate the problem. Remove usernames, personal paths, codes, credentials and screenshots of a real account.
+### What counts as a vulnerability
 
-## Release files
+- FollowLens or the report sending data, or accessing the network without a click.
+- A crafted ZIP, folder or username running code in the report, controlling the terminal, writing outside the chosen
+  folder, overwriting a file, or freezing the computer.
+- Another person on the same computer being able to read a report that was just created.
+- Personal data showing up in an error message.
 
-The package contains the files listed in `tools/build.py`. Before sharing a build, check the list of files inside the ZIP and the results of both test runs. The `SHA256SUMS` file lets you check that the ZIP matches the build. Releases built by GitHub Actions also carry a build provenance attestation: run `gh attestation verify FollowLens-X.Y.Z.zip -R guilhermehenn/FollowLens` to confirm that the ZIP came from this repository's workflow.
+### Your data
+
+- The ZIP from Instagram and the report are readable files with your full lists, even with a search active. Keep them
+  private. Printing or saving as PDF also takes everything.
+- FollowLens reads only the connection lists inside the ZIP and never extracts it.
+- The report has a policy that blocks network access and any script other than its own. Profile links are built only
+  from validated usernames.
+
+### Checking a download
+
+Each release has `SHA256SUMS.txt` and a build attestation:
+
+```sh
+gh attestation verify followlens-X.Y.Z.zip -R guilhermehenn/followlens
+```
+
+## Português
+
+### Versões que recebem correções
+
+| Versão | Recebe correções de segurança |
+| --- | --- |
+| 1.2.x | Sim |
+| Anteriores | Não |
+
+### Como avisar sobre uma falha
+
+Não abra uma issue pública. Use **Security › Report a vulnerability** neste repositório
+([link direto](https://github.com/guilhermehenn/followlens/security/advisories/new)). Conte o que acontece, como
+reproduzir com dados fictícios e as versões do FollowLens, do Python e do sistema.
+
+Você recebe uma primeira resposta em até 7 dias. Uma falha confirmada ganha correção e versão nova, e quem avisou
+recebe o crédito nas notas da versão, se quiser.
+
+### O que conta como falha
+
+- O FollowLens ou o relatório enviar dados, ou acessar a internet sem um clique.
+- Um ZIP, uma pasta ou um nome de usuário preparado executar código no relatório, controlar o terminal, gravar fora da
+  pasta escolhida, substituir um arquivo ou travar o computador.
+- Outra pessoa do mesmo computador conseguir ler um relatório recém-criado.
+- Dados pessoais aparecerem em uma mensagem de erro.
+
+### Os seus dados
+
+- O ZIP do Instagram e o relatório são arquivos legíveis, com as suas listas completas, mesmo com uma busca ativa.
+  Guarde em lugar privado. Imprimir ou salvar em PDF também leva tudo.
+- O FollowLens lê só as listas de conexões dentro do ZIP e nunca extrai o arquivo.
+- O relatório tem uma política que bloqueia o acesso à internet e qualquer script que não seja o dele. Os links de
+  perfil são montados só com nomes de usuário conferidos.
+
+### Como conferir um download
+
+Cada versão tem o `SHA256SUMS.txt` e um atestado de origem:
+
+```sh
+gh attestation verify followlens-X.Y.Z.zip -R guilhermehenn/followlens
+```
